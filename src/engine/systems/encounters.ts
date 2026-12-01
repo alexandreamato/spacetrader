@@ -35,6 +35,8 @@ import {
   MAXSHIPTYPE,
   MAXTRADEITEM,
   MAXSKILL,
+  SKILLBONUS,
+  CLOAKBONUS,
   MAXCREWMEMBER,
   MAXCREW,
   MAXVERYRAREENCOUNTER,
@@ -72,6 +74,8 @@ import {
 } from '../utils/ship-helpers';
 
 import { isCloaked } from './combat';
+import { adaptDifficulty } from './skills';
+import { hasTradeableItems as hasTradeableItemsAtPrices } from './trading';
 
 // =============================================================================
 // Opponent type constants (used by generateOpponent, matching the C source)
@@ -99,6 +103,13 @@ export interface EncounterResult {
   veryRareEncounter?: number;
   /** Updated mercenaries array (opponent crew at MAXCREWMEMBER) */
   mercenaries?: CrewMember[];
+  /**
+   * True when this encounter is a police inspection. In Travel() the C code
+   * sets Inspected = true as soon as the inspection is generated (not only
+   * when the player submits), so bribing or fleeing also prevents a second
+   * inspection during the same trip. The caller must persist this.
+   */
+  inspected?: boolean;
 }
 
 // =============================================================================
@@ -264,7 +275,7 @@ export function generateOpponent(
 
   // Pirates become better when you get richer
   if (opponentType === OPP_PIRATE) {
-    tries = 1 + Math.floor(currentWorth / 100000);
+    tries = 1 + Math.trunc(currentWorth / 100000);
     tries = Math.max(1, tries + difficulty - Difficulty.NORMAL);
   }
 
@@ -317,7 +328,7 @@ export function generateOpponent(
     ship.type = ShipTypeId.MANTIS; // 12
   } else {
     // For non-mantis, recalculate tries for equipment based on worth
-    tries = Math.max(1, Math.floor(currentWorth / 150000) + difficulty - Difficulty.NORMAL);
+    tries = Math.max(1, Math.trunc(currentWorth / 150000) + difficulty - Difficulty.NORMAL);
   }
 
   const st = shipTypes[ship.type];
@@ -625,8 +636,22 @@ export function determineEncounter(
   commanderPilot: number,
   commanderEngineer: number,
   commanderTrader: number,
+  buyPrice?: number[],
+  sellPrice?: number[],
 ): EncounterResult | null {
   const destSystem = solarSystems[warpSystem];
+
+  // The famous-captain conditions in Travel() test the commander's own raw
+  // skill (COMMANDER.Pilot < 10 etc.), not the effective ship skill with
+  // gadget bonuses and difficulty adaptation. Read it from the commander's
+  // mercenary record (Mercenary[0]) so callers passing effective skills do
+  // not wrongly suppress Ahab/Conrad/Huie.
+  const commander = mercenaries[0];
+  if (commander) {
+    commanderPilot = commander.pilot;
+    commanderEngineer = commander.engineer;
+    commanderTrader = commander.trader;
+  }
 
   // =========================================================================
   // Quest encounters at specific clicks
@@ -641,8 +666,8 @@ export function determineEncounter(
     mercs[monster.crew[0]].trader = 1;
     mercs[monster.crew[0]].engineer = 1 + difficulty;
 
-    const playerEngSkill = getCrewEngineerSkill(ship, mercenaries);
-    const oppEngSkill = mercs[monster.crew[0]].engineer;
+    const playerEngSkill = shipEngineerSkill(ship, mercenaries, difficulty);
+    const oppEngSkill = shipEngineerSkill(monster, mercs, difficulty);
     const et = isCloaked(ship, monster, playerEngSkill, oppEngSkill)
       ? EncounterType.SPACE_MONSTER_IGNORE
       : EncounterType.SPACE_MONSTER_ATTACK;
@@ -661,8 +686,8 @@ export function determineEncounter(
     mercs[scarab.crew[0]].trader = 1;
     mercs[scarab.crew[0]].engineer = 6 + difficulty;
 
-    const playerEngSkill = getCrewEngineerSkill(ship, mercenaries);
-    const oppEngSkill = mercs[scarab.crew[0]].engineer;
+    const playerEngSkill = shipEngineerSkill(ship, mercenaries, difficulty);
+    const oppEngSkill = shipEngineerSkill(scarab, mercs, difficulty);
     const et = isCloaked(ship, scarab, playerEngSkill, oppEngSkill)
       ? EncounterType.SCARAB_IGNORE
       : EncounterType.SCARAB_ATTACK;
@@ -679,8 +704,8 @@ export function determineEncounter(
     mercs[dragonfly.crew[0]].trader = 1;
     mercs[dragonfly.crew[0]].engineer = 6 + difficulty;
 
-    const playerEngSkill = getCrewEngineerSkill(ship, mercenaries);
-    const oppEngSkill = mercs[dragonfly.crew[0]].engineer;
+    const playerEngSkill = shipEngineerSkill(ship, mercenaries, difficulty);
+    const oppEngSkill = shipEngineerSkill(dragonfly, mercs, difficulty);
     const et = isCloaked(ship, dragonfly, playerEngSkill, oppEngSkill)
       ? EncounterType.DRAGONFLY_IGNORE
       : EncounterType.DRAGONFLY_ATTACK;
@@ -752,10 +777,13 @@ export function determineEncounter(
     const opponent = gen.ship;
     const mercs = gen.mercenaries;
 
-    const playerEngSkill = getCrewEngineerSkill(ship, mercenaries);
-    const oppEngSkill = getCrewEngineerSkillForShip(opponent, mercs);
+    const playerEngSkill = shipEngineerSkill(ship, mercenaries, difficulty);
+    const oppEngSkill = shipEngineerSkill(opponent, mercs, difficulty);
 
     let et = EncounterType.POLICE_IGNORE;
+    // C sets Inspected = true together with POLICEINSPECTION in the three
+    // record-based branches below (not for the "lousy ship" conversion).
+    let markInspected = false;
 
     // If you are cloaked, they don't see you
     if (isCloaked(ship, opponent, playerEngSkill, oppEngSkill)) {
@@ -782,15 +810,18 @@ export function determineEncounter(
                policeRecordScore < CLEANSCORE && !inspected) {
       // Dubious record: police inspect
       et = EncounterType.POLICE_INSPECTION;
+      markInspected = true;
     } else if (policeRecordScore < LAWFULSCORE) {
       // Clean-ish record: 1 in (12-difficulty) chance of inspection
       if (getRandom(12 - difficulty) < 1 && !inspected) {
         et = EncounterType.POLICE_INSPECTION;
+        markInspected = true;
       }
     } else {
       // Lawful record: 1 in 40 chance of inspection
       if (getRandom(40) === 1 && !inspected) {
         et = EncounterType.POLICE_INSPECTION;
+        markInspected = true;
       }
     }
 
@@ -815,7 +846,12 @@ export function determineEncounter(
       return null;
     }
 
-    return { encounterType: et, opponent, mercenaries: mercs };
+    return {
+      encounterType: et,
+      opponent,
+      mercenaries: mercs,
+      ...(markInspected ? { inspected: true } : {}),
+    };
   }
 
   // =========================================================================
@@ -833,8 +869,8 @@ export function determineEncounter(
     const opponent = gen.ship;
     const mercs = gen.mercenaries;
 
-    const playerEngSkill = getCrewEngineerSkill(ship, mercenaries);
-    const oppEngSkill = getCrewEngineerSkillForShip(opponent, mercs);
+    const playerEngSkill = shipEngineerSkill(ship, mercenaries, difficulty);
+    const oppEngSkill = shipEngineerSkill(opponent, mercs, difficulty);
 
     let et: number;
 
@@ -884,8 +920,8 @@ export function determineEncounter(
     const opponent = gen.ship;
     const mercs = gen.mercenaries;
 
-    const playerEngSkill = getCrewEngineerSkill(ship, mercenaries);
-    const oppEngSkill = getCrewEngineerSkillForShip(opponent, mercs);
+    const playerEngSkill = shipEngineerSkill(ship, mercenaries, difficulty);
+    const oppEngSkill = shipEngineerSkill(opponent, mercs, difficulty);
 
     let et = EncounterType.TRADER_IGNORE;
 
@@ -906,12 +942,20 @@ export function determineEncounter(
 
     // Will there be trade in orbit?
     if (et === EncounterType.TRADER_IGNORE && getRandom(1000) < CHANCEOFTRADEINORBIT) {
+      // HasTradeableItems() in Cargo.c only counts goods with a price in the
+      // current market that match the commander's record (criminals trade
+      // only illegal goods, others only legal ones). Fall back to "any
+      // cargo" only when the caller does not provide the price tables.
+      const canTrade = (sh: Ship, op: number): boolean =>
+        buyPrice && sellPrice
+          ? hasTradeableItemsAtPrices(sh, buyPrice, sellPrice, op, policeRecordScore)
+          : hasTradeableItems(sh);
       if (filledCargoBays(ship) < totalCargoBays(ship, 0, 0) &&
-          hasTradeableItems(opponent)) {
+          canTrade(opponent, EncounterType.TRADER_SELL)) {
         et = EncounterType.TRADER_SELL;
       }
       // We fudge on whether the trader has capacity for what he's buying
-      if (hasTradeableItems(ship) && et !== EncounterType.TRADER_SELL) {
+      if (canTrade(ship, EncounterType.TRADER_BUY) && et !== EncounterType.TRADER_SELL) {
         et = EncounterType.TRADER_BUY;
       }
     }
@@ -1480,18 +1524,20 @@ function createSpaceMonsterShip(hull?: number): Ship {
 
 /**
  * Creates a Dragonfly ship for the quest encounter.
- * The dragonfly has military+pulse lasers and lightning+reflective+energy shields.
+ * The dragonfly has military+pulse lasers and three lightning shields.
  */
 function createDragonflyShip(): Ship {
   const ship = createShip(ShipTypeId.DRAGONFLY);
+  // Global.c: one military laser, one pulse laser, three lightning shields,
+  // an auto-repair system and a targeting system.
   ship.weapon[0] = WeaponType.MILITARY_LASER;
   ship.weapon[1] = WeaponType.PULSE_LASER;
-  ship.shield[0] = ShieldType.LIGHTNING_SHIELD;
-  ship.shield[1] = ShieldType.REFLECTIVE_SHIELD;
-  ship.shield[2] = ShieldType.ENERGY_SHIELD;
-  ship.shieldStrength[0] = shields[ShieldType.LIGHTNING_SHIELD].power;
-  ship.shieldStrength[1] = shields[ShieldType.REFLECTIVE_SHIELD].power;
-  ship.shieldStrength[2] = shields[ShieldType.ENERGY_SHIELD].power;
+  for (let i = 0; i < MAXSHIELD; i++) {
+    ship.shield[i] = ShieldType.LIGHTNING_SHIELD;
+    ship.shieldStrength[i] = shields[ShieldType.LIGHTNING_SHIELD].power;
+  }
+  ship.gadget[0] = GadgetType.AUTO_REPAIR_SYSTEM;
+  ship.gadget[1] = GadgetType.TARGETING_SYSTEM;
   ship.crew[0] = MAXCREWMEMBER;
   ship.hull = shipTypes[ShipTypeId.DRAGONFLY].hullStrength;
   return ship;
@@ -1556,43 +1602,70 @@ function ensureMercsArray(mercenaries: CrewMember[]): CrewMember[] {
 }
 
 // =============================================================================
-// Helper: get max engineer skill from a ship's crew
+// Helpers: effective skills of any ship (player or opponent)
 // =============================================================================
 
 /**
- * Gets the maximum engineer skill value from a ship's crew for cloaking checks.
- * This is a simple helper that reads from the mercenaries array.
+ * Highest raw value of one skill among a ship's crew. Mirrors the crew loop
+ * of PilotSkill()/FighterSkill()/EngineerSkill() in Skill.c: Crew[0] first,
+ * then the other berths until the first empty one.
  */
-function getCrewEngineerSkill(ship: Ship, mercenaries: CrewMember[]): number {
-  let maxSkill = 0;
-  const st = shipTypes[ship.type];
-  for (let i = 0; i < st.crewQuarters; i++) {
-    const crewIdx = ship.crew[i];
-    if (crewIdx >= 0 && crewIdx < mercenaries.length) {
-      if (mercenaries[crewIdx].engineer > maxSkill) {
-        maxSkill = mercenaries[crewIdx].engineer;
-      }
+function maxCrewSkill(
+  ship: Ship,
+  mercenaries: CrewMember[],
+  key: 'pilot' | 'fighter' | 'trader' | 'engineer',
+): number {
+  let max = 0;
+  for (let i = 0; i < MAXCREW; i++) {
+    const idx = ship.crew[i];
+    if (idx < 0) {
+      if (i === 0) continue;
+      break;
     }
+    const m = mercenaries[idx];
+    if (m && m[key] > max) max = m[key];
   }
-  return maxSkill;
+  return max;
 }
 
 /**
- * Gets the maximum engineer skill value from a freshly generated opponent ship.
- * Reads from the provided mercenaries array (which includes the opponent crew entry).
+ * Effective engineer skill of a ship, as EngineerSkill() in Skill.c: best
+ * crew engineer, +SKILLBONUS with an auto-repair system, adapted to the
+ * difficulty. Used for the Cloaked() comparisons, which in C always compare
+ * the full EngineerSkill() of both ships (gadget bonus included).
  */
-function getCrewEngineerSkillForShip(ship: Ship, mercenaries: CrewMember[]): number {
-  let maxSkill = 0;
-  const st = shipTypes[ship.type];
-  for (let i = 0; i < st.crewQuarters; i++) {
-    const crewIdx = ship.crew[i];
-    if (crewIdx >= 0 && crewIdx < mercenaries.length) {
-      if (mercenaries[crewIdx].engineer > maxSkill) {
-        maxSkill = mercenaries[crewIdx].engineer;
-      }
-    }
-  }
-  return maxSkill;
+function shipEngineerSkill(ship: Ship, mercenaries: CrewMember[], difficulty: number): number {
+  let skill = maxCrewSkill(ship, mercenaries, 'engineer');
+  if (hasGadget(ship, GadgetType.AUTO_REPAIR_SYSTEM)) skill += SKILLBONUS;
+  return adaptDifficulty(skill, difficulty);
+}
+
+/**
+ * Effective pilot, fighter and engineer skills of an opponent ship, exactly
+ * as PilotSkill()/FighterSkill()/EngineerSkill() compute them in Skill.c for
+ * the Opponent: best value over all opponent crew (Crew[0] is the generated
+ * captain at Mercenary[MAXCREWMEMBER], the others are random mercenaries),
+ * plus gadget bonuses (navigating +3 and cloaking +2 to pilot, targeting +3
+ * to fighter, auto-repair +3 to engineer), adapted to the difficulty.
+ *
+ * These are the values ExecuteAttack(), the flee/escape rolls and
+ * EnemyShipPrice() (bounty) use for the opponent.
+ */
+export function getOpponentSkills(
+  opponent: Ship,
+  mercenaries: CrewMember[],
+  difficulty: number,
+): { pilot: number; fighter: number; engineer: number } {
+  let pilot = maxCrewSkill(opponent, mercenaries, 'pilot');
+  if (hasGadget(opponent, GadgetType.NAVIGATING_SYSTEM)) pilot += SKILLBONUS;
+  if (hasGadget(opponent, GadgetType.CLOAKING_DEVICE)) pilot += CLOAKBONUS;
+  let fighter = maxCrewSkill(opponent, mercenaries, 'fighter');
+  if (hasGadget(opponent, GadgetType.TARGETING_SYSTEM)) fighter += SKILLBONUS;
+  return {
+    pilot: adaptDifficulty(pilot, difficulty),
+    fighter: adaptDifficulty(fighter, difficulty),
+    engineer: shipEngineerSkill(opponent, mercenaries, difficulty),
+  };
 }
 
 // =============================================================================

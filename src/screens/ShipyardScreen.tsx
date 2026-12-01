@@ -99,7 +99,7 @@ export default function ShipyardScreen() {
       showAlert('Escape Pod', 'You already have an escape pod.');
       return;
     }
-    if (gameState.credits < getEscapePodPrice()) {
+    if (useGameStore.getState().getSpendable() < getEscapePodPrice()) {
       showAlert(
         'Escape Pod',
         `You need ${formatCredits(getEscapePodPrice())} to buy an escape pod.`,
@@ -107,9 +107,12 @@ export default function ShipyardScreen() {
       return;
     }
     const success = buyEscapePodAction();
-    if (success) {
-      showAlert('Escape Pod', 'You purchased an escape pod.');
-    }
+    showAlert(
+      'Escape Pod',
+      success
+        ? 'You purchased an escape pod.'
+        : 'Escape pods are not sold in this system.',
+    );
   };
 
   return (
@@ -230,10 +233,7 @@ export default function ShipyardScreen() {
           <View style={styles.fuelButton}>
             <RetroButton
               title="Buy Equipment"
-              onPress={() => {
-                // Equipment screens would be navigated to here
-                showAlert('Equipment', 'Equipment shop coming soon.');
-              }}
+              onPress={() => navigation.navigate('Equipment', { mode: 'buy' })}
               color={colors.purple}
               small
             />
@@ -241,9 +241,7 @@ export default function ShipyardScreen() {
           <View style={styles.fuelButton}>
             <RetroButton
               title="Sell Equipment"
-              onPress={() => {
-                showAlert('Equipment', 'Equipment selling coming soon.');
-              }}
+              onPress={() => navigation.navigate('Equipment', { mode: 'sell' })}
               color={colors.purple}
               small
             />
@@ -264,9 +262,7 @@ export default function ShipyardScreen() {
         <View style={styles.sectionSpacer} />
         <RetroButton
           title="Browse Ships"
-          onPress={() => {
-            showAlert('Ships', 'Ship marketplace coming soon.');
-          }}
+          onPress={() => navigation.navigate('BuyShip')}
           color={colors.cyan}
           small
         />

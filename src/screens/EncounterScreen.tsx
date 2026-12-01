@@ -33,8 +33,9 @@ import RetroText from '../components/common/RetroText';
 import RetroButton from '../components/common/RetroButton';
 import NeonBorder from '../components/common/NeonBorder';
 import ProgressBar from '../components/common/ProgressBar';
-import AlertModal from '../components/common/AlertModal';
+import AlertModal, { useModalVisibility } from '../components/common/AlertModal';
 import QuantitySelector from '../components/common/QuantitySelector';
+import { ShipImage } from '../components/art/Art';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Encounter'>;
 
@@ -103,6 +104,8 @@ export default function EncounterScreen({ navigation }: Props) {
   const [plunderAmounts, setPlunderAmounts] = useState<number[]>(
     new Array(MAXTRADEITEM).fill(0),
   );
+  const plunderVisible = useModalVisibility(modal === 'plunder');
+  const tradeVisible = useModalVisibility(modal === 'trade');
 
   const showResult = (title: string, text: string, after: AfterResult = 'end') => {
     setResultTitle(title);
@@ -125,10 +128,14 @@ export default function EncounterScreen({ navigation }: Props) {
     setTradeOffer(null);
     clearEncounter();
     if (dest === 'endgame') {
-      navigation.navigate('EndGame', { status: 0 }); // KILLED
+      // The store already ended the game (score recorded, save cleared).
+      navigation.reset({ index: 0, routes: [{ name: 'EndGame' }] });
     } else if (dest === 'main') {
-      navigation.navigate('Main');
+      // Arrested or rescued by the escape pod: the trip is over and you are
+      // docked at the destination.
+      navigation.popTo('Main');
     } else {
+      // Back to the warp screen, which resumes the trip.
       navigation.goBack();
     }
   };
@@ -149,6 +156,37 @@ export default function EncounterScreen({ navigation }: Props) {
       finishNavigation(dest);
     }
   };
+
+  const handleResultDismiss = () => {
+    setShowResultModal(false);
+    setResultText(null);
+    if (afterResult === 'stay') {
+      setAfterResult('end');
+      return;
+    }
+    finishNavigation(afterResult);
+  };
+
+  const resultModal = (
+    <AlertModal
+      visible={showResultModal}
+      title={resultTitle}
+      message={resultText ?? ''}
+      onClose={handleResultDismiss}
+      buttons={[
+        {
+          text: 'Continue',
+          onPress: handleResultDismiss,
+          color: colors.green,
+        },
+      ]}
+    />
+  );
+
+  // The ship was destroyed: the game is already over, only the message remains.
+  if (!gameState && showResultModal) {
+    return <ScreenContainer>{resultModal}</ScreenContainer>;
+  }
 
   if (!gameState || (!encounterState && !showResultModal)) {
     return (
@@ -191,8 +229,10 @@ export default function EncounterScreen({ navigation }: Props) {
     setPlunderAmounts(next);
   };
 
-  const openPlunder = () => {
-    encounterPlunderStart();
+  const openPlunder = (withRecordPenalty: boolean) => {
+    // Plundering a victim hurts your record; boarding the abandoned Marie
+    // Celeste does not (Encounter.c).
+    if (withRecordPenalty) encounterPlunderStart();
     setPlunderAmounts(new Array(MAXTRADEITEM).fill(0));
     setModal('plunder');
   };
@@ -402,14 +442,14 @@ export default function EncounterScreen({ navigation }: Props) {
           message: 'The ship appears to be completely abandoned. Do you want to board it and take its cargo?',
           onYes: () => {
             setConfirm(null);
-            openPlunder();
+            openPlunder(false);
           },
         });
         break;
       }
 
       case 'Plunder': {
-        openPlunder();
+        openPlunder(true);
         break;
       }
 
@@ -448,14 +488,23 @@ export default function EncounterScreen({ navigation }: Props) {
       }
 
       case 'Yield': {
-        setConfirm({
-          title: 'Customs Police',
-          message: 'Do you want to give up the illegal goods you took from the Marie Celeste?',
-          onYes: () => {
-            setConfirm(null);
-            handleOutcome(encounterYield());
-          },
-        });
+        // Only Wild or the reactor on board asks for confirmation; saying
+        // "No" keeps the encounter going (EncounterYieldButton, Encounter.c).
+        if (carryingWild || carryingReactor) {
+          setConfirm({
+            title: 'Customs Police',
+            message: carryingWild
+              ? 'You have Jonathan Wild on board! Wild will be arrested, too. Do you surrender?'
+              : 'You have an illegal Ion Reactor on board! They will destroy the reactor. Do you surrender?',
+            onYes: () => {
+              setConfirm(null);
+              handleOutcome(encounterYield());
+            },
+            noEndsEncounter: false,
+          });
+        } else {
+          handleOutcome(encounterYield());
+        }
         break;
       }
 
@@ -478,16 +527,6 @@ export default function EncounterScreen({ navigation }: Props) {
         break;
       }
     }
-  };
-
-  const handleResultDismiss = () => {
-    setShowResultModal(false);
-    setResultText(null);
-    if (afterResult === 'stay') {
-      setAfterResult('end');
-      return;
-    }
-    finishNavigation(afterResult);
   };
 
   // --- Trade modal derived data ---
@@ -523,6 +562,10 @@ export default function EncounterScreen({ navigation }: Props) {
           <RetroText size="lg" color={colors.red} bold center>
             {encounterState.opponentLabel}
           </RetroText>
+
+          <View style={styles.opponentArt}>
+            <ShipImage type={opponent.type} size={170} flip />
+          </View>
 
           {/* Encounter description */}
           <NeonBorder color={colors.panelBorder} style={styles.textPanel}>
@@ -644,7 +687,7 @@ export default function EncounterScreen({ navigation }: Props) {
 
       {/* Plunder modal */}
       <Modal
-        visible={modal === 'plunder'}
+        visible={plunderVisible}
         transparent
         animationType="fade"
         onRequestClose={() => setModal('none')}
@@ -711,7 +754,7 @@ export default function EncounterScreen({ navigation }: Props) {
 
       {/* Trade modal */}
       <Modal
-        visible={modal === 'trade'}
+        visible={tradeVisible}
         transparent
         animationType="fade"
         onRequestClose={() => setModal('none')}
@@ -779,24 +822,16 @@ export default function EncounterScreen({ navigation }: Props) {
       </Modal>
 
       {/* Result modal */}
-      <AlertModal
-        visible={showResultModal}
-        title={resultTitle}
-        message={resultText ?? ''}
-        onClose={handleResultDismiss}
-        buttons={[
-          {
-            text: 'Continue',
-            onPress: handleResultDismiss,
-            color: colors.green,
-          },
-        ]}
-      />
+      {resultModal}
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  opponentArt: {
+    alignItems: 'center',
+    marginVertical: 4,
+  },
   content: {
     paddingVertical: spacing.md,
   },

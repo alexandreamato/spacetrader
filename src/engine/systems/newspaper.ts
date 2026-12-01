@@ -19,6 +19,7 @@ import {
   politics,
   MAXSOLARSYSTEM,
   MAXTECHLEVEL,
+  MAXWORMHOLE,
   VILLAINSCORE,
   HEROSCORE,
 } from '../data';
@@ -60,44 +61,44 @@ export interface NewspaperContent {
  *   "*" are prefixed with "The " + system name (e.g., "*' Herald" -> "The Sol Herald")
  *   Otherwise used as-is.
  *
- * Reconstructed from the original Palm OS string resources
- * (AnarchyMastheadsStringList through TheocracyMastheadsStringList).
+ * Extracted from the original Palm OS string resources (Merchant.rsrc,
+ * AnarchyMastheadsStringList through TheocracyMastheadsStringList).
  */
 const mastheads: string[][] = [
   // 0: ANARCHY
-  ["* Anarchy", "+ Absent Government", "* Daily Riot"],
+  ["* Arsenal", "The Grassroot", "Kick It!"],
   // 1: CAPITALIST_STATE
-  ["* Capitalist", "+ Free Trade Times", "* Stock Market Daily"],
+  ["The Objectivist", "* Market", "The Invisible Hand"],
   // 2: COMMUNIST_STATE
-  ["* People's Voice", "+ Worker's Daily", "* Proletariat"],
+  ["The Daily Worker", "The People's Voice", "* Proletariat"],
   // 3: CONFEDERACY
-  ["* Confederacy Times", "+ Confederate", "* Alliance Post"],
+  ["Planet News", "* Times", "Interstate Update"],
   // 4: CORPORATE_STATE
-  ["* Corporate Quarterly", "+ Bottom Line", "* Fiscal Times"],
+  ["+ Memo", "News From The Board", "Status Report"],
   // 5: CYBERNETIC_STATE
-  ["* Circuit", "+ Neural Net News", "* Digital Times"],
+  ["Pulses", "Binary Stream", "The System Clock"],
   // 6: DEMOCRACY
-  ["* Daily Planet", "+ Democrat", "* Tribune"],
+  ["The Daily Planet", "* Majority", "Unanimity"],
   // 7: DICTATORSHIP
-  ["* Diktat", "+ Leader's Voice", "* State Press"],
+  ["The Command", "Leader's Voice", "* Mandate"],
   // 8: FASCIST_STATE
-  ["* Regime", "+ Iron Boot Herald", "* State News"],
+  ["State Tribune", "Motherland News", "Homeland Report"],
   // 9: FEUDAL_STATE
-  ["* Town Crier", "+ King's Herald", "* Royal Tribune"],
+  ["News from the Keep", "The Town Crier", "* Herald"],
   // 10: MILITARY_STATE
-  ["* War Gazette", "+ Military Tribune", "* Sentinel"],
+  ["General Report", "+ Dispatch", "* Sentry"],
   // 11: MONARCHY
-  ["* Monarch Herald", "+ Royal Times", "* Crown Gazette"],
+  ["Royal Times", "The Loyal Subject", "The Fanfare"],
   // 12: PACIFIST_STATE
-  ["* Peace Gazette", "+ Olive Branch", "* Pacifist"],
+  ["Pax Humani", "Principle", "* Chorus"],
   // 13: SOCIALIST_STATE
-  ["* Socialist Worker", "+ Commune Times", "* Collective"],
+  ["All for One", "Brotherhood", "The People's Syndicate"],
   // 14: STATE_OF_SATORI
-  ["* Satori", "+ Enlightened Times", "* Inner Light"],
+  ["The Daily Koan", "Haiku", "One Hand Clapping"],
   // 15: TECHNOCRACY
-  ["* Tech Times", "+ Innovation Herald", "* Science Tribune"],
+  ["The Future", "Hardware Dispatch", "TechNews"],
   // 16: THEOCRACY
-  ["* Prophet", "+ Sacred Herald", "* Faithful Times"],
+  ["The Spiritual Advisor", "Church Tidings", "The Temple Tribune"],
 ];
 
 // =============================================================================
@@ -108,129 +109,129 @@ const mastheads: string[][] = [
  * Filler headlines per political system type. These are shown when no
  * "real news" (nearby system statuses) is available.
  *
- * Reconstructed from the original Palm OS string resources
- * (AnarchyHeadlinesStringList through TheocracyHeadlinesStringList).
+ * Extracted from the original Palm OS string resources (Merchant.rsrc,
+ * AnarchyHeadlinesStringList through TheocracyHeadlinesStringList).
  * Each political type has MAXSTORIES (4) filler headlines.
  */
 const cannedHeadlines: string[][] = [
   // 0: ANARCHY
   [
-    "Panic Buying at Local Markets!",
-    "Looting Breaks Out Near Shopping District!",
-    "Gang Warfare Erupts in Streets!",
-    "Chaos Reigns as Government Collapses!",
+    "Riots, Looting Mar Factional Negotiations.",
+    "Communities Seek Consensus.",
+    "Successful Bakunin Day Rally!",
+    "Major Faction Conflict Expected for the Weekend!",
   ],
   // 1: CAPITALIST_STATE
   [
-    "Stocks Climb to New Record Highs!",
-    "Corporate Merger Creates Mega-Company!",
-    "Free Trade Agreement Signed!",
-    "Entrepreneurs Celebrate Business Incentives!",
+    "Editorial: Taxes Too High!",
+    "Market Indices Read Record Levels!",
+    "Corporate Profits Up!",
+    "Restrictions on Corporate Freedom Abolished by Courts!",
   ],
   // 2: COMMUNIST_STATE
   [
-    "Five-Year Plan Ahead of Schedule!",
-    "Workers' Paradise Declared a Success!",
-    "Collective Farming Output Up 12%!",
-    "State Industries Report Record Output!",
+    "Party Reports Productivity Increase.",
+    "Counter-Revolutionary Bureaucrats Purged from Party!",
+    "Party: Bold New Future Predicted!",
+    "Politburo Approves New 5-Year Plan!",
   ],
   // 3: CONFEDERACY
   [
-    "Alliance Senate Reaches Accord on Trade!",
-    "Member States Pledge Mutual Defense!",
-    "Confederate Forces Conduct Training Exercise!",
-    "New Member State Welcomed into Alliance!",
+    "States Dispute Natural Resource Rights!",
+    "States Denied Federal Funds over Local Laws!",
+    "Southern States Resist Federal Taxation for Capital Projects!",
+    "States Request Federal Intervention in Citrus Conflict!",
   ],
   // 4: CORPORATE_STATE
   [
-    "Quarterly Profits Exceed Expectations!",
-    "CEO Announces Aggressive Expansion Plans!",
-    "Corporate Board Approves New Dividend!",
-    "Market Analysis Predicts Growth!",
+    "Robot Shortages Predicted for Q4.",
+    "Profitable Quarter Predicted.",
+    "CEO: Corporate Rebranding Progressing.",
+    "Advertising Budgets to Increase.",
   ],
   // 5: CYBERNETIC_STATE
   [
-    "AI Network Upgrade Complete!",
-    "Cybernetic Enhancement Sales Up 30%!",
-    "New Neural Interface Protocol Released!",
-    "System-Wide Network Efficiency Improved!",
+    "Olympics: Software Beats Wetware in All Events!",
+    "New Network Protocols To Be Deployed.",
+    "Storage Banks to be Upgraded!",
+    "System Backup Rescheduled.",
   ],
   // 6: DEMOCRACY
   [
-    "Election Results Announced!",
-    "Citizens Debate New Environmental Bill!",
-    "Opposition Challenges Government Policy!",
-    "Voter Turnout Reaches Record High!",
+    "Local Elections on Schedule!",
+    "Polls: Voter Satisfaction High!",
+    "Campaign Spending Aids Economy!",
+    "Police, Politicians Vow Improvements.",
   ],
   // 7: DICTATORSHIP
   [
-    "Great Leader Celebrates Anniversary!",
-    "State Declares Day of National Unity!",
-    "Supreme Commander Visits Frontier!",
-    "New Loyalty Oath Required of All Citizens!",
+    "New Palace Planned; Taxes Increase.",
+    "Future Presents More Opportunities for Sacrifice!",
+    "Insurrection Crushed: Rebels Executed!",
+    "Police Powers to Increase!",
   ],
   // 8: FASCIST_STATE
   [
-    "State Approves New Security Measures!",
-    "Military Parade Showcases Latest Hardware!",
-    "Enemies of the State Rounded Up!",
-    "National Pride Rally Draws Record Attendance!",
+    "Drug Smugglers Sentenced to Death!",
+    "Aliens Required to Carry Visible Identification at All Times!",
+    "Foreign Sabotage Suspected.",
+    "Stricter Immigration Laws Installed.",
   ],
   // 9: FEUDAL_STATE
   [
-    "Royal Wedding Announced!",
-    "Harvest Festival Draws Visitors from Afar!",
-    "King Issues New Decree on Land Rights!",
-    "Knights Joust for Honor and Glory!",
+    "Farmers Drafted to Defend Lord's Castle!",
+    "Report: Kingdoms Near Flashpoint!",
+    "Baron Ignores Ultimatum!",
+    "War of Succession Threatens!",
   ],
   // 10: MILITARY_STATE
   [
-    "Military Exercises Conclude Successfully!",
-    "Defense Budget Increased by 20%!",
-    "General Promoted to Supreme Commander!",
-    "New Weapons System Tested Successfully!",
+    "Court-Martials Up 2% This Year.",
+    "Editorial: Why Wait to Invade?",
+    "HQ: Invasion Plans Reviewed.",
+    "Weapons Research Increases Kill-Ratio!",
   ],
   // 11: MONARCHY
   [
-    "Heir to Throne Announces Betrothal!",
-    "Royal Court Celebrates Centennial!",
-    "Monarch Issues New Trade Edict!",
-    "Court Intrigues Revealed by Insider!",
+    "King to Attend Celebrations.",
+    "Queen's Birthday Celebration Ends in Riots!",
+    "King Commissions New Artworks.",
+    "Prince Exiled for Palace Plot!",
   ],
   // 12: PACIFIST_STATE
   [
-    "Peace Conference Makes Progress!",
-    "Demilitarization Plan Moves Forward!",
-    "Non-Violence Movement Gains Momentum!",
-    "Conflict Resolution Center Opens!",
+    "Dialog Averts Eastern Conflict!",
+    "Universal Peace: Is it Possible?",
+    "Editorial: Life in Harmony.",
+    "Polls: Happiness Quotient High!",
   ],
   // 13: SOCIALIST_STATE
   [
-    "Government Expands Social Programs!",
-    "Universal Healthcare System Extended!",
-    "Education Budget Doubled!",
-    "Workers' Benefits Increased Across Sectors!",
+    "Government Promises Increased Welfare Benefits!",
+    "State Denies Food Rationing Required to Prevent Famine.",
+    "'Welfare Actually Boosts Economy,' Minister Says.",
+    "Hoarder Lynched by Angry Mob!",
   ],
   // 14: STATE_OF_SATORI
   [
-    "Meditation Retreat Attracts Thousands!",
-    "Inner Peace Achieved, Masters Report!",
-    "Enlightenment Levels Rise Among Citizens!",
-    "Ancient Wisdom Texts Rediscovered!",
+    "Millions at Peace.",
+    "Sun Rises.",
+    "Countless Hearts Awaken.",
+    "Serenity Reigns.",
   ],
   // 15: TECHNOCRACY
   [
-    "Breakthrough in Quantum Research!",
-    "New Algorithm Revolutionizes Data Processing!",
-    "Tech Council Approves Innovation Grant!",
-    "Scientists Develop New Alloy Material!",
+    "New Processor Hits 10 ZettaHerz!",
+    "Nanobot Output Exceeds Expectation.",
+    "Last Human Judge Retires.",
+    "Software Bug Causes Mass Confusion.",
   ],
   // 16: THEOCRACY
   [
-    "High Council Declares Day of Prayer!",
-    "New Temple Construction Begins!",
-    "Pilgrims Flock to Holy Sites!",
-    "Sacred Texts Reinterpreted by Scholars!",
+    "High Priest to Hold Special Services.",
+    "Temple Restoration Fund at 81%.",
+    "Sacred Texts on Public Display.",
+    "Dozen Blasphemers Excommunicated!",
   ],
 ];
 
@@ -539,7 +540,8 @@ export function generateHeadlines(
     headlines.push(villainHeadlines[idx]);
   }
 
-  if (gameState.policeRecordScore >= HEROSCORE) {
+  // C compares with == (not >=): the hero story only runs at exactly HEROSCORE.
+  if (gameState.policeRecordScore === HEROSCORE) {
     const heroHeadlines = [
       `Locals Welcome Visiting Hero ${gameState.commanderName}!`,
       `Famed Hero ${gameState.commanderName} to Visit System!`,
@@ -639,9 +641,10 @@ export function generateHeadlines(
     const politicsIndex = Math.min(system.politics, cannedHeadlines.length - 1);
     const stories = cannedHeadlines[politicsIndex];
     const shown: boolean[] = new Array(MAXSTORIES).fill(false);
-    const numToShow = 1 + seededRandom(MAXSTORIES);
 
-    for (let i = 0; i < numToShow; i++) {
+    // C: for (i=0; i <= GetRandom2(MAXSTORIES); i++) -- the bound is re-rolled
+    // on every iteration.
+    for (let i = 0; i <= seededRandom(MAXSTORIES); i++) {
       const j = seededRandom(MAXSTORIES);
       if (!shown[j]) {
         headlines.push(stories[j]);
@@ -682,17 +685,51 @@ export function generateNewspaper(
 // =============================================================================
 
 /**
- * Adds a news event to the events array (max MAXSPECIALNEWSEVENTS = 5).
+ * Adds a news event to the events array (at most MAXSPECIALNEWSEVENTS - 1 = 4).
  * Returns the updated array.
  *
  * From original SystemInfoEvent.c - addNewsEvent.
  */
 export function addNewsEvent(events: number[], event: number): number[] {
   const MAXSPECIALNEWSEVENTS = 5;
-  if (events.length >= MAXSPECIALNEWSEVENTS) {
+  // C: if (NewsSpecialEventCount < MAXSPECIALNEWSEVENTS - 1) -- at most 4 events.
+  if (events.length >= MAXSPECIALNEWSEVENTS - 1) {
     return events;
   }
   return [...events, event];
+}
+
+/**
+ * Sets the news flags for the special event of the commander's current
+ * system. In the original this happens whenever the System Information
+ * screen opens (SystemInfoEvent.c, frmOpenEvent); call it once on arrival.
+ * Returns the updated events array.
+ */
+export function addSystemSpecialNewsEvents(state: GameState): number[] {
+  const events = state.newsEvents;
+  const special = state.solarSystems[state.mercenaries[0].curSystem]?.special ?? -1;
+  if (special < 0) return events;
+
+  let flag = -1;
+  if (special === SpecialEventType.MONSTER_KILLED && state.monsterStatus === 2) flag = special;
+  else if (special === SpecialEventType.DRAGONFLY_QUEST) flag = special;
+  else if (special === SpecialEventType.SCARAB_QUEST) flag = special;
+  else if (special === SpecialEventType.SCARAB_DESTROYED && state.scarabStatus === 2) flag = special;
+  else if (special === SpecialEventType.FLY_BARATAS && state.dragonflyStatus === 1) flag = special;
+  else if (special === SpecialEventType.FLY_MELINA && state.dragonflyStatus === 2) flag = special;
+  else if (special === SpecialEventType.FLY_REGULAS && state.dragonflyStatus === 3) flag = special;
+  else if (special === SpecialEventType.DRAGONFLY_DESTROYED && state.dragonflyStatus === 5) flag = special;
+  else if (special === SpecialEventType.MEDICINE_DELIVERY && state.japoriDiseaseStatus === 1) flag = special;
+  else if (special === SpecialEventType.ARTIFACT_DELIVERY && state.artifactOnBoard) flag = special;
+  else if (special === SpecialEventType.JAPORI_DISEASE && state.japoriDiseaseStatus === 0) flag = special;
+  else if (special === SpecialEventType.JAREK_GETS_OUT && state.jarekStatus === 1) flag = special;
+  else if (special === SpecialEventType.WILD_GETS_OUT && state.wildStatus === 1) flag = special;
+  else if (special === SpecialEventType.GEMULON_RESCUED && state.invasionStatus > 0 && state.invasionStatus < 8) flag = special;
+  else if (special === SpecialEventType.ALIEN_INVASION) flag = special;
+  else if (special === SpecialEventType.EXPERIMENT_STOPPED && state.experimentStatus > 0 && state.experimentStatus < 12) flag = special;
+  else if (special === SpecialEventType.EXPERIMENT_NOT_STOPPED) flag = special;
+
+  return flag >= 0 ? addNewsEvent(events, flag) : events;
 }
 
 /**
@@ -753,17 +790,15 @@ export function isNewsEvent(events: number[], event: number): boolean {
 // =============================================================================
 
 /**
- * Checks whether a wormhole exists between two systems.
- * Wormholes are stored as pairs: wormholes[0]<->wormholes[3],
- * wormholes[1]<->wormholes[4], wormholes[2]<->wormholes[5].
+ * Checks whether a wormhole leads from system a to system b. Wormholes form
+ * a circular chain: wormholes[i] -> wormholes[i+1], last -> wormholes[0]
+ * (WormholeExists in Traveler.c).
  */
 function wormholeExists(a: number, b: number, wormholes: number[]): boolean {
-  for (let i = 0; i < 3; i++) {
-    if (
-      (wormholes[i] === a && wormholes[i + 3] === b) ||
-      (wormholes[i] === b && wormholes[i + 3] === a)
-    ) {
-      return true;
+  const n = MAXWORMHOLE;
+  for (let i = 0; i < n; i++) {
+    if (wormholes[i] === a) {
+      return wormholes[(i + 1) % n] === b;
     }
   }
   return false;

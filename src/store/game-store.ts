@@ -10,6 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type {
   GameState,
+  HighScore,
   Ship,
 } from '../engine/types';
 
@@ -17,6 +18,8 @@ import {
   CargoSellOperation,
   Difficulty,
   EncounterType,
+  EndGameStatus,
+  SpecialEventType,
   TradeItemType,
   WeaponType,
   ShieldType,
@@ -32,13 +35,16 @@ import {
   recalculateBuyPrices,
   plunderCargo,
   getRandomTradeableItem,
+  toSpend as calcToSpend,
 } from '../engine/systems/trading';
 import { isCloaked } from '../engine/systems/combat';
 import {
   doWarp,
-  arrival,
-  handleTribbleGrowth,
+  processArrival,
+  travelClickRepairs,
   canWarp,
+  getMercenaryWages,
+  getInsuranceCost,
 } from '../engine/systems/travel';
 import {
   determineEncounter,
@@ -46,8 +52,9 @@ import {
   getEncounterText,
   getOpponentLabel,
   isPoliceEncounter,
+  generatePostMariePoliceEncounter,
+  getOpponentSkills,
 } from '../engine/systems/encounters';
-import type { EncounterResult } from '../engine/systems/encounters';
 import {
   attackTransition,
   fleeTransition,
@@ -64,7 +71,6 @@ import type { ExecuteActionResult } from '../engine/systems/encounter-actions';
 import {
   getLoan,
   payBack,
-  maxLoan,
   maxLoanFromWorth,
 } from '../engine/systems/banking';
 import {
@@ -81,9 +87,11 @@ import type { EquipmentCategory } from '../engine/systems/shipyard';
 import {
   handleSpecialEvent,
   getActiveQuests,
+  canDoEvent,
+  getEventPrice,
 } from '../engine/systems/quests';
-import type { QuestInfo, QuestResult } from '../engine/systems/quests';
-import { currentWorth as calcCurrentWorth } from '../engine/systems/scoring';
+import type { QuestInfo } from '../engine/systems/quests';
+import { currentWorth as calcCurrentWorth, getScore } from '../engine/systems/scoring';
 import {
   traderSkill,
   pilotSkill,
@@ -109,16 +117,17 @@ import {
   PSYCHOPATHSCORE,
   PLUNDERTRADERSCORE,
   PLUNDERPIRATESCORE,
+  MAXHIGHSCORE,
+  MAXCREW,
+  specialEvents,
 } from '../engine/data';
-import { getRandom } from '../engine/utils';
-import { totalCargoBays, filledCargoBays } from '../engine/utils/ship-helpers';
-
-// Persistence layer
+import { getRandom, withSeededRandom } from '../engine/utils';
 import {
-  saveGameToStorage,
-  loadGameFromStorage,
-  deleteSavedGame,
-} from './persistence';
+  totalCargoBays,
+  filledCargoBays,
+  getHullStrength,
+  totalWeapons,
+} from '../engine/utils/ship-helpers';
 
 // =============================================================================
 // Store Types
@@ -145,27 +154,48 @@ export interface EncounterOutcome {
   wentToMain: boolean;
 }
 
-/** Screens the UI can navigate to. */
-export type GameScreen =
-  | 'title'
-  | 'newGame'
-  | 'systemInfo'
-  | 'galacticChart'
-  | 'shortRangeChart'
-  | 'buyGoods'
-  | 'sellGoods'
-  | 'shipyard'
-  | 'buyShip'
-  | 'buyEquipment'
-  | 'sellEquipment'
-  | 'personnel'
-  | 'bank'
-  | 'status'
-  | 'quests'
+/** What happened when the ship reached the end of its trip. */
+export type ArrivalOutcome =
+  /** Docked normally at the destination. */
+  | 'arrived'
+  /** One last encounter before docking (post-Marie Celeste customs police). */
   | 'encounter'
-  | 'newspaper'
-  | 'specialEvent'
-  | 'endGame';
+  /** The reactor melted down and the escape pod saved the commander. */
+  | 'pod'
+  /** The reactor melted down without an escape pod: game over. */
+  | 'destroyed';
+
+/** Summary of a finished game, kept in memory for the end-game screen. */
+export interface EndGameSummary {
+  status: number;
+  score: number;
+  name: string;
+  days: number;
+  worth: number;
+  difficulty: number;
+  policeKills: number;
+  traderKills: number;
+  pirateKills: number;
+  /** Position in the high score table (0-based), or -1 if it didn't qualify. */
+  highScoreRank: number;
+}
+
+/** Result of interacting with the current system's special event. */
+export interface SpecialEventOutcome {
+  /** Messages to show the player afterwards (may be empty). */
+  messages: string[];
+  /** The event was carried out (and removed from the system). */
+  done: boolean;
+  /** If set, the game ends with this status (retiring to the moon). */
+  endGame?: number;
+}
+
+/** Unique equipment the player chose to move to a newly bought ship. */
+export interface BuyShipTransfers {
+  lightningShield?: boolean;
+  fuelCompactor?: boolean;
+  morganLaser?: boolean;
+}
 
 export interface GameStore {
   // ---------------------------------------------------------------------------
@@ -184,6 +214,15 @@ export interface GameStore {
   /** Remaining travel clicks during warp (counts down from 21 to 0). */
   travelClicks: number;
 
+  /** True from the moment the ship leaves until it docks at the destination. */
+  inTransit: boolean;
+
+  /** High score table, kept across games (top MAXHIGHSCORE entries). */
+  highScores: HighScore[];
+
+  /** Summary of the game that just ended (not persisted). */
+  lastEndGame: EndGameSummary | null;
+
   /** Messages to display to the user (from warp, encounters, quests, etc.). */
   messages: string[];
 
@@ -201,14 +240,14 @@ export interface GameStore {
     engineer: number,
   ) => void;
 
-  /** Load a saved game from AsyncStorage. Sets isLoaded when complete. */
-  loadGame: () => Promise<void>;
+  /** Abandon the current game (the persisted copy is cleared too). */
+  clearGame: () => void;
 
-  /** Persist the current game state to AsyncStorage. */
-  saveGame: () => Promise<void>;
-
-  /** Delete the saved game and reset the store. */
-  clearGame: () => Promise<void>;
+  /**
+   * End the current game (killed, retired or moon): records the high score,
+   * stores the summary in lastEndGame and clears the saved game.
+   */
+  endGame: (status: number) => EndGameSummary | null;
 
   // ---------------------------------------------------------------------------
   // Trading actions
@@ -230,14 +269,21 @@ export interface GameStore {
   /** Set the target system for warping. */
   setWarpTarget: (systemIndex: number) => void;
 
-  /** Start a warp to the target system. Returns false if warp is not possible. */
-  doWarp: () => boolean;
+  /**
+   * Start a warp to the target system. 'wildWontGo' means Jonathan Wild
+   * refuses to come without a beam laser: ask, then retry with leaveWild.
+   * On 'error' the reason is the last entry of `messages`.
+   */
+  doWarp: (options?: { viaSingularity?: boolean; leaveWild?: boolean }) => 'ok' | 'error' | 'wildWontGo';
 
   /** Process one travel click (check for encounters). Returns true if encounter. */
   processClick: () => boolean;
 
-  /** Process arrival at the destination system. */
-  handleArrival: () => void;
+  /**
+   * Finish the trip: may trigger the post-Marie police encounter, then docks
+   * at the destination (prices, tribbles, auto-fuel/repair, reactor).
+   */
+  handleArrival: () => ArrivalOutcome;
 
   // ---------------------------------------------------------------------------
   // Encounter actions
@@ -296,7 +342,7 @@ export interface GameStore {
   // ---------------------------------------------------------------------------
 
   /** Buy a new ship, trading in the current one. */
-  buyShip: (shipType: number) => boolean;
+  buyShip: (shipType: number, transfers?: BuyShipTransfers) => boolean;
 
   /** Buy a piece of equipment. */
   buyEquipment: (category: EquipmentCategory, type: number) => boolean;
@@ -323,12 +369,18 @@ export interface GameStore {
   /** Pay back part or all of a loan. */
   payBack: (amount: number) => void;
 
+  /** Buy (requires an escape pod) or stop ship insurance. */
+  setInsurance: (on: boolean) => boolean;
+
   // ---------------------------------------------------------------------------
   // Quest actions
   // ---------------------------------------------------------------------------
 
-  /** Process a special event at the current system. */
-  handleSpecialEvent: (eventType: number) => QuestResult | null;
+  /** Whether the current system has a special event the player can do now. */
+  getAvailableSpecialEvent: () => number;
+
+  /** Carry out the current system's special event (after the player agreed). */
+  doSpecialEvent: () => SpecialEventOutcome;
 
   /** Get a list of active quests. */
   getActiveQuests: () => QuestInfo[];
@@ -339,6 +391,19 @@ export interface GameStore {
 
   /** Generate newspaper content for the current system. */
   getNewspaper: () => NewspaperContent | null;
+
+  /** Pay for the newspaper (once per visit). Returns false if unaffordable. */
+  payForNewspaper: () => boolean;
+
+  // ---------------------------------------------------------------------------
+  // Personnel
+  // ---------------------------------------------------------------------------
+
+  /** Hire a mercenary into the first free crew slot. */
+  hireMercenary: (mercIndex: number) => boolean;
+
+  /** Fire the crew member in the given slot (slot 0 is the commander). */
+  fireMercenary: (crewSlot: number) => void;
 
   // ---------------------------------------------------------------------------
   // Settings toggles
@@ -374,6 +439,9 @@ export interface GameStore {
 
   /** Compute the commander's current net worth. */
   getCurrentWorth: () => number;
+
+  /** Credits available to spend (ToSpend: respects the reserve-money option). */
+  getSpendable: () => number;
 }
 
 // =============================================================================
@@ -402,6 +470,90 @@ function getFighterSkill(gs: GameState): number {
 
 function getEngineerSkill(gs: GameState): number {
   return engineerSkill(gs.ship, gs.mercenaries, gs.difficulty);
+}
+
+function worthOf(gs: GameState): number {
+  return calcCurrentWorth(
+    gs.credits,
+    gs.debt,
+    gs.ship,
+    gs.moonBought,
+    gs.buyingPrice,
+    gs.scarabStatus,
+  );
+}
+
+/** Recompute buy/sell prices at the commander's current system. */
+function withLocalPrices(gs: GameState): GameState {
+  const curSystem = getCommanderSystem(gs);
+  const { sellPrice } = determinePrices(curSystem, gs.solarSystems, gs.policeRecordScore);
+  const buyPrice = recalculateBuyPrices(
+    curSystem,
+    gs.solarSystems,
+    sellPrice,
+    gs.ship,
+    gs.mercenaries,
+    gs.jarekStatus,
+    gs.policeRecordScore,
+    gs.difficulty,
+  );
+  return { ...gs, sellPrice, buyPrice };
+}
+
+/** Recompute only the buy prices (after a trader-skill or record change). */
+function withBuyPrices(gs: GameState): GameState {
+  const curSystem = getCommanderSystem(gs);
+  const buyPrice = recalculateBuyPrices(
+    curSystem,
+    gs.solarSystems,
+    gs.sellPrice,
+    gs.ship,
+    gs.mercenaries,
+    gs.jarekStatus,
+    gs.policeRecordScore,
+    gs.difficulty,
+  );
+  return { ...gs, buyPrice };
+}
+
+/**
+ * ToSpend() in Traveler.c: with the "reserve money" option on, the money
+ * needed for the next warp's wages and insurance is kept aside.
+ */
+function spendableOf(gs: GameState): number {
+  return calcToSpend(
+    gs.credits,
+    gs.reserveMoney,
+    getMercenaryWages(gs.ship, gs.mercenaries, gs.wildStatus),
+    getInsuranceCost(gs),
+  );
+}
+
+/** Opponent skills as Skill.c computes them for the Opponent ship. */
+function opponentSkillsOf(gs: GameState, opponent: Ship) {
+  return getOpponentSkills(opponent, gs.mercenaries, gs.difficulty);
+}
+
+function scoreOf(hs: HighScore): number {
+  return getScore(hs.status, hs.days, hs.worth, hs.difficulty);
+}
+
+/**
+ * Insert an entry into the high score table (sorted best first, as in
+ * EndOfGame in Traveler.c). Returns the new table and the entry's rank,
+ * or -1 if it didn't make the table.
+ */
+function insertHighScore(
+  table: HighScore[],
+  entry: HighScore,
+): { table: HighScore[]; rank: number } {
+  const score = scoreOf(entry);
+  const sorted = [...table].sort((a, b) => scoreOf(b) - scoreOf(a));
+  let rank = sorted.findIndex((hs) => score > scoreOf(hs));
+  if (rank < 0) rank = sorted.length;
+  if (rank >= MAXHIGHSCORE) return { table: sorted.slice(0, MAXHIGHSCORE), rank: -1 };
+  sorted.splice(rank, 0, entry);
+  return { table: sorted.slice(0, MAXHIGHSCORE), rank };
 }
 
 // =============================================================================
@@ -489,10 +641,18 @@ export const useGameStore = create<GameStore>()(
           if (gs.escapePod) {
             const pod = escapeWithPod(gs);
             outcome.messages.push(...pod.messages);
-            set({ gameState: pod.gameState, encounterState: null, travelClicks: 0 });
+            set({
+              gameState: withLocalPrices(pod.gameState),
+              encounterState: null,
+              travelClicks: 0,
+              inTransit: false,
+            });
             outcome.wentToMain = true;
           } else {
+            // Game over: record the score and drop the save right away, so
+            // quitting the app now can't resume a destroyed ship.
             set({ gameState: gs, encounterState: null });
+            get().endGame(EndGameStatus.KILLED);
             outcome.playerDestroyed = true;
           }
           return outcome;
@@ -518,6 +678,9 @@ export const useGameStore = create<GameStore>()(
       isLoaded: false,
       encounterState: null,
       travelClicks: 0,
+      inTransit: false,
+      highScores: [],
+      lastEndGame: null,
       messages: [],
 
       // -----------------------------------------------------------------------
@@ -526,24 +689,63 @@ export const useGameStore = create<GameStore>()(
 
       newGame: (name, difficulty, pilot, fighter, trader, engineer) => {
         const gs = startNewGame(name, difficulty, pilot, fighter, trader, engineer);
-        set({ gameState: gs, encounterState: null, travelClicks: 0, messages: [] });
+        set({
+          gameState: gs,
+          encounterState: null,
+          travelClicks: 0,
+          inTransit: false,
+          lastEndGame: null,
+          messages: [],
+        });
       },
 
-      loadGame: async () => {
-        const gs = await loadGameFromStorage();
-        set({ gameState: gs, isLoaded: true, encounterState: null, travelClicks: 0 });
+      clearGame: () => {
+        set({
+          gameState: null,
+          encounterState: null,
+          travelClicks: 0,
+          inTransit: false,
+          messages: [],
+        });
       },
 
-      saveGame: async () => {
-        const { gameState } = get();
-        if (gameState) {
-          await saveGameToStorage(gameState);
-        }
-      },
+      endGame: (status) => {
+        const { gameState, highScores } = get();
+        if (!gameState) return null;
 
-      clearGame: async () => {
-        await deleteSavedGame();
-        set({ gameState: null, encounterState: null, travelClicks: 0, messages: [] });
+        const worth = worthOf(gameState);
+        const entry: HighScore = {
+          name: gameState.commanderName,
+          status,
+          days: gameState.days,
+          worth,
+          difficulty: gameState.difficulty,
+        };
+        const { table, rank } = insertHighScore(highScores, entry);
+        const summary: EndGameSummary = {
+          status,
+          score: scoreOf(entry),
+          name: gameState.commanderName,
+          days: gameState.days,
+          worth,
+          difficulty: gameState.difficulty,
+          policeKills: gameState.policeKills,
+          traderKills: gameState.traderKills,
+          pirateKills: gameState.pirateKills,
+          highScoreRank: rank,
+        };
+
+        // The game is over: drop the save so "Continue" can't resurrect it.
+        set({
+          gameState: null,
+          encounterState: null,
+          travelClicks: 0,
+          inTransit: false,
+          messages: [],
+          highScores: table,
+          lastEndGame: summary,
+        });
+        return summary;
       },
 
       // -----------------------------------------------------------------------
@@ -567,6 +769,7 @@ export const useGameStore = create<GameStore>()(
           gameState.leaveEmpty,
           gameState.japoriDiseaseStatus,
           gameState.reactorStatus,
+          spendableOf(gameState),
         );
 
         if (result) {
@@ -602,6 +805,7 @@ export const useGameStore = create<GameStore>()(
           operation,
           gameState.difficulty,
           gameState.policeRecordScore,
+          spendableOf(gameState),
         );
 
         const msgs = [...get().messages];
@@ -616,6 +820,9 @@ export const useGameStore = create<GameStore>()(
             credits: result.credits,
             buyingPrice: result.buyingPrice,
             policeRecordScore: result.policeRecordScore,
+            // The one-time littering warning (Cargo.c) has been shown.
+            litterWarning:
+              gameState.litterWarning || operation === CargoSellOperation.JETTISON_CARGO,
           },
           messages: msgs,
         });
@@ -624,27 +831,7 @@ export const useGameStore = create<GameStore>()(
       determinePrices: () => {
         const { gameState } = get();
         if (!gameState) return;
-
-        const curSystem = getCommanderSystem(gameState);
-        const { sellPrice } = determinePrices(curSystem, gameState.solarSystems);
-        const buyPrice = recalculateBuyPrices(
-          curSystem,
-          gameState.solarSystems,
-          sellPrice,
-          gameState.ship,
-          gameState.mercenaries,
-          gameState.jarekStatus,
-          gameState.policeRecordScore,
-          gameState.difficulty,
-        );
-
-        set({
-          gameState: {
-            ...gameState,
-            sellPrice,
-            buyPrice,
-          },
-        });
+        set({ gameState: withLocalPrices(gameState) });
       },
 
       // -----------------------------------------------------------------------
@@ -663,46 +850,61 @@ export const useGameStore = create<GameStore>()(
         });
       },
 
-      doWarp: () => {
+      doWarp: (options = {}) => {
         const { gameState } = get();
-        if (!gameState) return false;
+        if (!gameState) return 'error';
 
         const curSystem = getCommanderSystem(gameState);
-        if (!canWarp(
+        // The Portable Singularity can reach any system, regardless of fuel.
+        if (options.viaSingularity) {
+          if (!gameState.canSuperWarp || gameState.warpSystem === curSystem) return 'error';
+        } else if (!canWarp(
           gameState.ship,
           curSystem,
           gameState.warpSystem,
           gameState.solarSystems,
           gameState.wormholes,
         )) {
-          return false;
+          return 'error';
         }
 
-        const result = doWarp(gameState);
+        const result = doWarp(gameState, options);
 
+        if (result.wildWontGo) {
+          return 'wildWontGo';
+        }
         if (result.error) {
           set({ messages: [...get().messages, result.error] });
-          return false;
+          return 'error';
         }
 
+        // result.state.warpSystem may differ from the chosen target: a rip
+        // in the timespace fabric can send the ship elsewhere.
         set({
           gameState: result.state,
           travelClicks: result.state.clicks,
+          inTransit: true,
           messages: result.messages,
           encounterState: null,
         });
 
-        return true;
+        return 'ok';
       },
 
       processClick: () => {
-        const { gameState, travelClicks } = get();
-        if (!gameState || travelClicks <= 0) return false;
+        const { gameState: gs0, travelClicks } = get();
+        if (!gs0 || travelClicks <= 0) return false;
 
         const newClicks = travelClicks - 1;
 
+        // The engineer patches up hull and shields on every click (Travel()).
+        const gameState: GameState = {
+          ...gs0,
+          ship: travelClickRepairs(gs0.ship, getEngineerSkill(gs0), gs0.scarabStatus),
+        };
+
         // Determine if an encounter occurs at this click
-        const curWorth = get().getCurrentWorth();
+        const curWorth = worthOf(gameState);
         const encounter = determineEncounter(
           newClicks,
           gameState.warpSystem,
@@ -732,6 +934,8 @@ export const useGameStore = create<GameStore>()(
           getPilotSkill(gameState),
           getEngineerSkill(gameState),
           getTraderSkill(gameState),
+          gameState.buyPrice,
+          gameState.sellPrice,
         );
 
         if (encounter) {
@@ -745,15 +949,15 @@ export const useGameStore = create<GameStore>()(
           }
           updatedGs.opponent = encounter.opponent;
           updatedGs.encounterType = encounter.encounterType;
+          // Generating a police inspection already counts as inspected.
+          if (encounter.inspected) updatedGs.inspected = true;
 
           const actions = getEncounterActions(encounter.encounterType);
           const destSystemName = solarSystemNames[
             gameState.solarSystems[gameState.warpSystem].nameIndex
           ];
           const playerEngSkill = getEngineerSkill(gameState);
-          // Approximate opponent engineer skill from mercenaries array slot 31
-          const oppEngSkill = updatedGs.mercenaries.length > 31
-            ? updatedGs.mercenaries[31].engineer : 3;
+          const oppEngSkill = opponentSkillsOf(updatedGs, encounter.opponent).engineer;
           const cloaked = isCloaked(
             gameState.ship, encounter.opponent, playerEngSkill, oppEngSkill,
           );
@@ -786,51 +990,82 @@ export const useGameStore = create<GameStore>()(
           return true;
         }
 
-        set({ travelClicks: newClicks });
+        set({ gameState, travelClicks: newClicks });
         return false;
       },
 
       handleArrival: () => {
         const { gameState } = get();
-        if (!gameState) return;
+        if (!gameState) return 'arrived';
 
-        let updatedState = arrival(gameState);
+        // "Just when you thought you were gonna get away with it...": after
+        // looting the Marie Celeste the customs police intercept you right
+        // before arrival (end of Travel() in Traveler.c).
+        if (gameState.justLootedMarie) {
+          const enc = generatePostMariePoliceEncounter(
+            gameState.difficulty,
+            gameState.policeRecordScore,
+            worthOf(gameState),
+            gameState.warpSystem,
+            gameState.solarSystems,
+            gameState.mercenaries,
+            gameState.wildStatus,
+          );
+          set({
+            gameState: {
+              ...gameState,
+              justLootedMarie: false,
+              mercenaries: enc.mercenaries ?? gameState.mercenaries,
+            },
+            travelClicks: 0,
+          });
+          get().setEncounter(enc.encounterType, enc.opponent);
+          return 'encounter';
+        }
 
-        // Handle tribble growth on arrival
-        const tribbleResult = handleTribbleGrowth(updatedState.ship, updatedState.difficulty);
-        updatedState = {
-          ...updatedState,
-          ship: tribbleResult.ship,
-        };
+        const msgs = [...get().messages];
 
-        // Determine prices at the new system
-        const curSystem = getCommanderSystem(updatedState);
-        const { sellPrice } = determinePrices(curSystem, updatedState.solarSystems);
-        const newBuyPrice = recalculateBuyPrices(
-          curSystem,
-          updatedState.solarSystems,
-          sellPrice,
-          updatedState.ship,
-          updatedState.mercenaries,
-          updatedState.jarekStatus,
-          updatedState.policeRecordScore,
-          updatedState.difficulty,
-        );
+        // Arrival, warnings, reactor, tribbles, repairs, auto-fuel/repair,
+        // Og easter egg (end of Travel() in Traveler.c).
+        const arrivalResult = processArrival(gameState, getEngineerSkill(gameState));
+        const gs = arrivalResult.state;
+        msgs.push(...arrivalResult.messages);
 
-        updatedState = {
-          ...updatedState,
-          sellPrice,
-          buyPrice: newBuyPrice,
-        };
+        // Periodic loan reminder (RemindLoans in the original, every 5 days).
+        if (gs.debt > 0 && gs.debt < 75000 && gs.days % 5 === 0) {
+          msgs.push(`You have a debt of ${gs.debt.toLocaleString()} credits.`);
+        }
 
-        const msgs = [...get().messages, ...tribbleResult.messages];
+        if (arrivalResult.reactorMeltdown) {
+          if (gs.escapePod) {
+            const pod = escapeWithPod(gs);
+            set({
+              gameState: withLocalPrices(pod.gameState),
+              travelClicks: 0,
+              inTransit: false,
+              encounterState: null,
+              messages: [...msgs, ...pod.messages],
+            });
+            return 'pod';
+          }
+          set({
+            gameState: gs,
+            travelClicks: 0,
+            inTransit: false,
+            encounterState: null,
+            messages: [...msgs, 'Your ship has been destroyed.'],
+          });
+          return 'destroyed';
+        }
 
         set({
-          gameState: updatedState,
+          gameState: withLocalPrices(gs),
           travelClicks: 0,
+          inTransit: false,
           encounterState: null,
           messages: msgs,
         });
+        return 'arrived';
       },
 
       // -----------------------------------------------------------------------
@@ -845,8 +1080,7 @@ export const useGameStore = create<GameStore>()(
           ? solarSystemNames[gameState.solarSystems[gameState.warpSystem].nameIndex]
           : 'Unknown';
         const playerEngSkill = gameState ? getEngineerSkill(gameState) : 0;
-        const oppEngSkill = gameState && gameState.mercenaries.length > 31
-          ? gameState.mercenaries[31].engineer : 3;
+        const oppEngSkill = gameState ? opponentSkillsOf(gameState, opponent).engineer : 0;
         const cloaked = gameState
           ? isCloaked(gameState.ship, opponent, playerEngSkill, oppEngSkill)
           : false;
@@ -882,6 +1116,16 @@ export const useGameStore = create<GameStore>()(
           return { messages: [], encounterOver: false, playerDestroyed: false, wentToMain: false };
         }
 
+        // NoWeaponsAlert (Encounter.c): nothing happens, the encounter goes on.
+        if (totalWeapons(gameState.ship) <= 0) {
+          return {
+            messages: ["You don't have any weapons! You can't attack."],
+            encounterOver: false,
+            playerDestroyed: false,
+            wentToMain: false,
+          };
+        }
+
         const trans = attackTransition(
           encounterState.type,
           gameState.policeRecordScore,
@@ -890,9 +1134,7 @@ export const useGameStore = create<GameStore>()(
           gameState.newsEvents,
         );
 
-        const oppCrew = gameState.mercenaries.length > 31
-          ? gameState.mercenaries[31]
-          : { pilot: 3, fighter: 3, engineer: 3 };
+        const oppCrew = opponentSkillsOf(gameState, encounterState.opponent);
 
         set({
           gameState: {
@@ -939,9 +1181,7 @@ export const useGameStore = create<GameStore>()(
           });
         }
 
-        const oppCrew = gameState.mercenaries.length > 31
-          ? gameState.mercenaries[31]
-          : { pilot: 3, fighter: 3, engineer: 3 };
+        const oppCrew = opponentSkillsOf(gameState, encounterState.opponent);
 
         const result = executeAction({
           encounterType: trans.encounterType,
@@ -982,9 +1222,10 @@ export const useGameStore = create<GameStore>()(
         if (gameState.wildStatus === 1) {
           const arrest = arrested(gameState, worth);
           set({
-            gameState: arrest.gameState,
+            gameState: withLocalPrices(arrest.gameState),
             encounterState: null,
             travelClicks: 0,
+            inTransit: false,
           });
           return {
             messages: arrest.messages,
@@ -1144,9 +1385,10 @@ export const useGameStore = create<GameStore>()(
           }
           const arrest = arrested(gameState, worth);
           set({
-            gameState: arrest.gameState,
+            gameState: withLocalPrices(arrest.gameState),
             encounterState: null,
             travelClicks: 0,
+            inTransit: false,
           });
           return {
             messages: arrest.messages,
@@ -1437,9 +1679,10 @@ export const useGameStore = create<GameStore>()(
           );
           const arrest = arrested(gameState, worth);
           set({
-            gameState: arrest.gameState,
+            gameState: withLocalPrices(arrest.gameState),
             encounterState: null,
             travelClicks: 0,
+            inTransit: false,
           });
           return {
             messages: arrest.messages,
@@ -1570,6 +1813,7 @@ export const useGameStore = create<GameStore>()(
                 ship.cargo[itemIndex],
             );
             ship.cargo[itemIndex] -= traded;
+            // As in Encounter.c: Opponent.Cargo[i] = j (not +=).
             opponent.cargo[itemIndex] = traded;
             credits += traded * price;
           }
@@ -1597,7 +1841,7 @@ export const useGameStore = create<GameStore>()(
       // Shipyard
       // -----------------------------------------------------------------------
 
-      buyShip: (shipType) => {
+      buyShip: (shipType, transfers = {}) => {
         const { gameState } = get();
         if (!gameState) return false;
 
@@ -1622,21 +1866,28 @@ export const useGameStore = create<GameStore>()(
           skill,
           tradeIn,
           gameState.scarabStatus,
+          {
+            toSpend: spendableOf(gameState),
+            jarekStatus: gameState.jarekStatus,
+            wildStatus: gameState.wildStatus,
+            reactorStatus: gameState.reactorStatus,
+            transferLightningShield: transfers.lightningShield,
+            transferFuelCompactor: transfers.fuelCompactor,
+            transferMorganLaser: transfers.morganLaser,
+          },
         );
 
         if (!result) return false;
 
         set({
-          gameState: {
+          gameState: withBuyPrices({
             ...gameState,
             ship: result.ship,
             credits: result.credits,
             buyingPrice: result.buyingPrice,
             scarabStatus: result.scarabStatus,
-            escapePod: false,
-            insurance: false,
-            noClaim: 0,
-          },
+            // Escape pod and insurance stay (only CreateFlea resets them).
+          }),
         });
         return true;
       },
@@ -1661,6 +1912,8 @@ export const useGameStore = create<GameStore>()(
           type,
           price,
           gameState.credits,
+          gameState.debt,
+          spendableOf(gameState),
         );
 
         if (!result) return false;
@@ -1739,7 +1992,12 @@ export const useGameStore = create<GameStore>()(
         const { gameState } = get();
         if (!gameState) return false;
 
-        const result = buyEscapePod(gameState.credits, gameState.escapePod);
+        const result = buyEscapePod(
+          gameState.credits,
+          gameState.escapePod,
+          gameState.solarSystems[getCommanderSystem(gameState)].techLevel,
+          spendableOf(gameState),
+        );
         if (!result) return false;
 
         set({
@@ -1792,26 +2050,93 @@ export const useGameStore = create<GameStore>()(
         });
       },
 
+      setInsurance: (on) => {
+        const { gameState } = get();
+        if (!gameState) return false;
+        if (on) {
+          if (!gameState.escapePod) return false;
+          set({ gameState: { ...gameState, insurance: true } });
+        } else {
+          // Stopping the insurance loses the no-claim discount (Bank.c).
+          set({ gameState: { ...gameState, insurance: false, noClaim: 0 } });
+        }
+        return true;
+      },
+
       // -----------------------------------------------------------------------
       // Quests
       // -----------------------------------------------------------------------
 
-      handleSpecialEvent: (eventType) => {
+      getAvailableSpecialEvent: () => {
         const { gameState } = get();
-        if (!gameState) return null;
+        if (!gameState) return -1;
+        const special = gameState.solarSystems[getCommanderSystem(gameState)].special;
+        if (special < 0 || special >= specialEvents.length) return -1;
+        return canDoEvent(special, gameState) ? special : -1;
+      },
+
+      doSpecialEvent: () => {
+        const { gameState } = get();
+        const none: SpecialEventOutcome = { messages: [], done: false };
+        if (!gameState) return none;
+
+        const curSystem = getCommanderSystem(gameState);
+        const eventType = gameState.solarSystems[curSystem].special;
+        if (eventType < 0 || eventType >= specialEvents.length) return none;
+        if (!canDoEvent(eventType, gameState)) return none;
+
+        // Retiring to your moon ends the game (Utopia form).
+        if (eventType === SpecialEventType.MOON_BOUGHT) {
+          return { messages: [], done: true, endGame: EndGameStatus.MOON };
+        }
+
+        // ToSpend() < Price in SpecialEvent.c, checked before anything else.
+        const price = getEventPrice(eventType);
+        if (price > 0 && spendableOf(gameState) < price) {
+          return {
+            messages: ["You don't have enough money for this."],
+            done: false,
+          };
+        }
 
         const result = handleSpecialEvent(eventType, gameState);
-        if (!result) return null;
+        if (result.retireToMoon) {
+          return { messages: [], done: true, endGame: EndGameStatus.MOON };
+        }
 
-        // Apply the state changes returned by the quest system
-        const updatedGs = { ...gameState, ...result.stateChanges };
+        if (result.blocked) {
+          return { messages: result.messages, done: false };
+        }
 
-        set({
-          gameState: updatedGs,
-          messages: [...get().messages, ...result.messages],
-        });
+        const messages: string[] = [];
+        let gs: GameState = { ...gameState, ...result.stateChanges };
 
-        return result;
+        // Accepting the reactor while carrying Jonathan Wild: the engine sets
+        // wildStatus to 0; tell the player (WildLeavesShipAlert).
+        if (eventType === SpecialEventType.GET_REACTOR && gameState.wildStatus === 1) {
+          messages.push('Jonathan Wild leaves your ship.');
+        }
+
+        gs = { ...gs, credits: gs.credits - result.cost };
+
+        // Remove (or chain) the special event at this system.
+        const solarSystems = [...gs.solarSystems];
+        solarSystems[curSystem] = {
+          ...solarSystems[curSystem],
+          special: result.chainToEvent ?? -1,
+        };
+        gs = { ...gs, solarSystems };
+
+        // Skills, passengers or police record may have changed.
+        gs = withBuyPrices(gs);
+
+        // The engine phrases offers as questions; only keep the outcome text.
+        messages.unshift(...result.messages.filter((m) => !m.trim().endsWith('?')));
+        if (messages.length === 0 && result.cost > 0) {
+          messages.push(`You pay ${result.cost.toLocaleString()} credits.`);
+        }
+        set({ gameState: gs });
+        return { messages, done: true };
       },
 
       getActiveQuests: () => {
@@ -1829,7 +2154,67 @@ export const useGameStore = create<GameStore>()(
         if (!gameState) return null;
 
         const curSystem = getCommanderSystem(gameState);
-        return generateNewspaper(curSystem, gameState.solarSystems, gameState);
+        // Same paper for the same day and system, however often it's opened.
+        return withSeededRandom(gameState.days * 1000 + curSystem + 1, () =>
+          generateNewspaper(curSystem, gameState.solarSystems, gameState),
+        );
+      },
+
+      payForNewspaper: () => {
+        const { gameState } = get();
+        if (!gameState) return false;
+        if (gameState.alreadyPaidForNewspaper) return true;
+        const price = gameState.difficulty + 1;
+        if (spendableOf(gameState) < price) return false;
+        set({
+          gameState: {
+            ...gameState,
+            credits: gameState.credits - price,
+            alreadyPaidForNewspaper: true,
+          },
+        });
+        return true;
+      },
+
+      // -----------------------------------------------------------------------
+      // Personnel
+      // -----------------------------------------------------------------------
+
+      hireMercenary: (mercIndex) => {
+        const { gameState } = get();
+        if (!gameState) return false;
+        const quarters = Math.min(MAXCREW, shipTypes[gameState.ship.type].crewQuarters);
+        const crew = [...gameState.ship.crew];
+        if (crew.includes(mercIndex)) return false;
+        // Passengers (Jarek, Wild) occupy a crew quarter too.
+        const passengers =
+          (gameState.jarekStatus === 1 ? 1 : 0) + (gameState.wildStatus === 1 ? 1 : 0);
+        const slot = crew.findIndex((c, i) => i < quarters - passengers && c < 0);
+        if (slot < 0) return false;
+        crew[slot] = mercIndex;
+        set({
+          gameState: withBuyPrices({
+            ...gameState,
+            ship: { ...gameState.ship, crew },
+          }),
+        });
+        return true;
+      },
+
+      fireMercenary: (crewSlot) => {
+        const { gameState } = get();
+        if (!gameState || crewSlot <= 0) return;
+        const crew = [...gameState.ship.crew];
+        if (crewSlot >= crew.length || crew[crewSlot] < 0) return;
+        // Remove and shift the remaining crew down (FireMercenary in Merchant.c).
+        crew.splice(crewSlot, 1);
+        crew.push(-1);
+        set({
+          gameState: withBuyPrices({
+            ...gameState,
+            ship: { ...gameState.ship, crew },
+          }),
+        });
       },
 
       // -----------------------------------------------------------------------
@@ -1938,6 +2323,11 @@ export const useGameStore = create<GameStore>()(
         set({ messages: [...get().messages, msg] });
       },
 
+      getSpendable: () => {
+        const { gameState } = get();
+        return gameState ? spendableOf(gameState) : 0;
+      },
+
       getCurrentWorth: () => {
         const { gameState } = get();
         if (!gameState) return 0;
@@ -1954,17 +2344,25 @@ export const useGameStore = create<GameStore>()(
     },
     {
       name: 'space-trader-game-store',
+      version: 1,
+      // v0 only stored { gameState }; the new fields fall back to defaults.
+      migrate: (persisted) => persisted as Partial<GameStore>,
       storage: createJSONStorage(() => AsyncStorage),
-      // Only persist the gameState -- transient UI state should not be persisted
+      // Persist the game plus the in-flight trip (so a game saved mid-warp or
+      // mid-encounter resumes there) and the high score table. Messages and
+      // the end-of-game summary are transient.
       partialize: (state) => ({
         gameState: state.gameState,
+        encounterState: state.encounterState,
+        travelClicks: state.travelClicks,
+        inTransit: state.inTransit,
+        highScores: state.highScores,
       }),
       onRehydrateStorage: () => {
-        return (_state, error) => {
-          if (!error) {
-            // Mark as loaded after rehydration completes
-            useGameStore.setState({ isLoaded: true });
-          }
+        return () => {
+          // Mark as loaded even if reading the save failed, so the title
+          // screen never waits forever.
+          useGameStore.setState({ isLoaded: true });
         };
       },
     },

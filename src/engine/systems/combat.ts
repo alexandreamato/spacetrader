@@ -25,6 +25,7 @@ import { getRandom } from '../utils';
 import {
   totalWeapons,
   hasGadget,
+  getHullStrength,
 } from '../utils/ship-helpers';
 
 // -----------------------------------------------------------------------------
@@ -150,8 +151,12 @@ export function executeAttack(
       hullDamage = 1; // Minimum 1 damage if shields are down
     }
 
-    // Cap maximum damage per shot to prevent one-shot kills
-    const hullStrength = shipTypes[def.type].hullStrength;
+    // Cap maximum damage per shot to prevent one-shot kills. When the
+    // commander's hull was upgraded at the end of the Scarab quest
+    // (ScarabStatus == 3), C caps against GetHullStrength() (base + 50).
+    const hullStrength = commanderUnderAttack
+      ? getHullStrength(def, scarabStatus)
+      : shipTypes[def.type].hullStrength;
     const maxDamagePerShot = Math.floor(
       hullStrength /
         (commanderUnderAttack

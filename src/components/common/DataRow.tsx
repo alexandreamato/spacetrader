@@ -23,10 +23,10 @@ export default function DataRow({
 }: Props) {
   const content = (
     <View style={styles.row}>
-      <RetroText size="sm" color={colors.textSecondary}>
+      <RetroText size="sm" color={colors.textSecondary} style={styles.label}>
         {label}
       </RetroText>
-      <RetroText size="sm" color={valueColor} bold>
+      <RetroText size="sm" color={valueColor} bold style={styles.value}>
         {String(value)}
       </RetroText>
     </View>
@@ -51,5 +51,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#1E2A45',
+  },
+  // Long labels/values wrap instead of overlapping on narrow (375pt) screens.
+  label: {
+    flexShrink: 1,
+    marginRight: 12,
+  },
+  value: {
+    flexShrink: 1,
+    textAlign: 'right',
   },
 });

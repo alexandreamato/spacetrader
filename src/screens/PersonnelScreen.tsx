@@ -31,6 +31,8 @@ const MONO_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 export default function PersonnelScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const gameState = useGameStore((s) => s.gameState);
+  const hireMercenary = useGameStore((s) => s.hireMercenary);
+  const fireMercenary = useGameStore((s) => s.fireMercenary);
 
   const [alertVisible, setAlertVisible] = useState(false);
   const [alertTitle, setAlertTitle] = useState('');
@@ -106,7 +108,7 @@ export default function PersonnelScreen() {
     dailyCost: number;
   }[] = [];
 
-  for (let i = 1; i <= MAXCREWMEMBER; i++) {
+  for (let i = 1; i < MAXCREWMEMBER; i++) {
     if (i >= gameState.mercenaries.length) break;
     const merc = gameState.mercenaries[i];
     // Mercenary is at this system and not already hired
@@ -126,35 +128,17 @@ export default function PersonnelScreen() {
   }
 
   // Check if there are empty crew slots
+  // Ambassador Jarek and Jonathan Wild take up a crew quarter each.
   const usedSlots = currentCrew.length;
-  const maxSlots = st.crewQuarters;
+  const passengers =
+    (gameState.jarekStatus === 1 ? 1 : 0) + (gameState.wildStatus === 1 ? 1 : 0);
+  const maxSlots = st.crewQuarters - passengers;
   const hasEmptySlot = usedSlots < maxSlots;
 
   const handleFire = (crewSlotIndex: number, mercIndex: number, name: string) => {
     setConfirmMessage(`Are you sure you want to fire ${name}?`);
     setPendingAction(() => () => {
-      // Remove the mercenary from the crew by setting the slot to -1
-      // We need to update the game state directly
-      const store = useGameStore.getState();
-      if (!store.gameState) return;
-      const newShip = {
-        ...store.gameState.ship,
-        crew: [...store.gameState.ship.crew],
-      };
-      newShip.crew[crewSlotIndex] = -1;
-      // Shift remaining crew down to fill the gap
-      for (let i = crewSlotIndex + 1; i < newShip.crew.length; i++) {
-        if (newShip.crew[i] >= 0) {
-          newShip.crew[i - 1] = newShip.crew[i];
-          newShip.crew[i] = -1;
-        }
-      }
-      useGameStore.setState({
-        gameState: {
-          ...store.gameState,
-          ship: newShip,
-        },
-      });
+      fireMercenary(crewSlotIndex);
       showAlert('Personnel', `${name} has been dismissed.`);
     });
     setConfirmVisible(true);
@@ -165,31 +149,10 @@ export default function PersonnelScreen() {
       showAlert('Personnel', 'No empty crew quarters available.');
       return;
     }
-    // Find the first empty slot
-    const store = useGameStore.getState();
-    if (!store.gameState) return;
-    const newShip = {
-      ...store.gameState.ship,
-      crew: [...store.gameState.ship.crew],
-    };
-    let placed = false;
-    for (let i = 0; i < newShip.crew.length; i++) {
-      if (newShip.crew[i] < 0) {
-        newShip.crew[i] = mercIndex;
-        placed = true;
-        break;
-      }
-    }
-    if (!placed) {
+    if (!hireMercenary(mercIndex)) {
       showAlert('Personnel', 'No empty crew quarters available.');
       return;
     }
-    useGameStore.setState({
-      gameState: {
-        ...store.gameState,
-        ship: newShip,
-      },
-    });
     showAlert('Personnel', `${name} has joined your crew.`);
   };
 

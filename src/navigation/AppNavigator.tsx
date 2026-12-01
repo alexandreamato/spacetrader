@@ -17,6 +17,9 @@ import QuestsScreen from '../screens/QuestsScreen';
 import NewspaperScreen from '../screens/NewspaperScreen';
 import WarpScreen from '../screens/WarpScreen';
 import GalacticChartScreen from '../screens/GalacticChartScreen';
+import BuyShipScreen from '../screens/BuyShipScreen';
+import EquipmentScreen from '../screens/EquipmentScreen';
+import AboutScreen from '../screens/AboutScreen';
 
 export type RootStackParamList = {
   Title: undefined;
@@ -25,7 +28,7 @@ export type RootStackParamList = {
   Encounter: undefined;
   ShipInfo: { shipType: number };
   HighScores: undefined;
-  EndGame: { status: number };
+  EndGame: undefined;
   Settings: undefined;
   Shipyard: undefined;
   SellCargo: undefined;
@@ -35,6 +38,9 @@ export type RootStackParamList = {
   Newspaper: undefined;
   Warp: undefined;
   GalacticChart: undefined;
+  BuyShip: undefined;
+  Equipment: { mode: 'buy' | 'sell' };
+  About: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -62,12 +68,13 @@ export default function AppNavigator() {
       <Stack.Screen
         name="Main"
         component={MainTabNavigator}
-        options={{ headerShown: false }}
+        options={{ headerShown: false, gestureEnabled: false }}
       />
       <Stack.Screen
         name="Encounter"
         component={EncounterScreen}
-        options={{ title: 'Encounter', headerBackVisible: false }}
+        // An encounter can only be left through its own buttons.
+        options={{ title: 'Encounter', headerBackVisible: false, gestureEnabled: false }}
       />
       <Stack.Screen
         name="ShipInfo"
@@ -82,7 +89,7 @@ export default function AppNavigator() {
       <Stack.Screen
         name="EndGame"
         component={EndGameScreen}
-        options={{ title: 'Game Over', headerBackVisible: false }}
+        options={{ title: 'Game Over', headerBackVisible: false, gestureEnabled: false }}
       />
       <Stack.Screen
         name="Settings"
@@ -122,12 +129,30 @@ export default function AppNavigator() {
       <Stack.Screen
         name="Warp"
         component={WarpScreen}
-        options={{ title: 'Warp', headerBackVisible: false }}
+        // The screen enables "back" only before the ship has left.
+        options={{ title: 'Warp', headerBackVisible: false, gestureEnabled: false }}
       />
       <Stack.Screen
         name="GalacticChart"
         component={GalacticChartScreen}
         options={{ title: 'Galactic Chart' }}
+      />
+      <Stack.Screen
+        name="About"
+        component={AboutScreen}
+        options={{ title: 'About' }}
+      />
+      <Stack.Screen
+        name="BuyShip"
+        component={BuyShipScreen}
+        options={{ title: 'Buy Ship' }}
+      />
+      <Stack.Screen
+        name="Equipment"
+        component={EquipmentScreen}
+        options={({ route }) => ({
+          title: route.params.mode === 'buy' ? 'Buy Equipment' : 'Sell Equipment',
+        })}
       />
     </Stack.Navigator>
   );

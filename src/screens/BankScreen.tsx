@@ -16,7 +16,8 @@ import DataRow from '../components/common/DataRow';
 import NeonBorder from '../components/common/NeonBorder';
 import { colors, spacing } from '../theme';
 import { useGameStore } from '../store/game-store';
-import { maxLoanFromWorth } from '../engine/systems/banking';
+import { maxLoanFromWorth, calculateInsurance } from '../engine/systems/banking';
+import AlertModal from '../components/common/AlertModal';
 import { formatCredits } from '../engine/utils';
 
 // ---------------------------------------------------------------------------
@@ -81,7 +82,8 @@ const qStyles = StyleSheet.create({
 
 export default function BankScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { gameState, getLoan, payBack, getCurrentWorth } = useGameStore();
+  const { gameState, getLoan, payBack, getCurrentWorth, setInsurance } = useGameStore();
+  const [confirmStop, setConfirmStop] = useState(false);
 
   const [loanAmount, setLoanAmount] = useState(0);
   const [payAmount, setPayAmount] = useState(0);
@@ -227,19 +229,72 @@ export default function BankScreen() {
               value={`${Math.min(gameState.noClaim, 90)}%`}
               valueColor={colors.gold}
             />
+            <DataRow
+              label="Cost per day"
+              value={formatCredits(
+                calculateInsurance(gameState.ship, gameState.noClaim, gameState.scarabStatus),
+              )}
+              valueColor={colors.orange}
+            />
             <RetroText size="xs" color={colors.textDim} style={styles.insuranceNote}>
               Your no-claim discount increases by 1% each day without a claim, up to 90%.
             </RetroText>
+            <View style={styles.insuranceButton}>
+              <RetroButton
+                title="Stop Insurance"
+                onPress={() => setConfirmStop(true)}
+                color={colors.red}
+                small
+              />
+            </View>
           </NeonBorder>
         ) : (
           <NeonBorder color={colors.panelBorder} style={styles.insuranceBox}>
             <RetroText size="sm" color={colors.textSecondary}>
-              You do not have ship insurance. Purchase an escape pod first, then insurance
-              becomes available at the shipyard.
+              {gameState.escapePod
+                ? 'Insurance pays for your ship if it is destroyed and you escape in your escape pod.'
+                : 'You need an escape pod (sold at the shipyard) before you can buy insurance.'}
             </RetroText>
+            {gameState.escapePod && (
+              <>
+                <DataRow
+                  label="Cost per day"
+                  value={formatCredits(
+                    calculateInsurance(gameState.ship, gameState.noClaim, gameState.scarabStatus),
+                  )}
+                  valueColor={colors.orange}
+                />
+                <View style={styles.insuranceButton}>
+                  <RetroButton
+                    title="Buy Insurance"
+                    onPress={() => setInsurance(true)}
+                    color={colors.green}
+                    small
+                  />
+                </View>
+              </>
+            )}
           </NeonBorder>
         )}
       </View>
+
+      <AlertModal
+        visible={confirmStop}
+        title="Stop Insurance"
+        message="Do you really wish to stop your insurance? You will lose your no-claim discount."
+        onClose={() => setConfirmStop(false)}
+        buttons={[
+          { text: 'No', onPress: () => setConfirmStop(false), color: colors.textSecondary },
+          {
+            text: 'Yes',
+            onPress: () => {
+              setConfirmStop(false);
+              setInsurance(false);
+            },
+            color: colors.red,
+          },
+        ]}
+      />
 
       {/* Back Button */}
       <View style={styles.backButton}>
@@ -254,6 +309,10 @@ export default function BankScreen() {
 }
 
 const styles = StyleSheet.create({
+  insuranceButton: {
+    marginTop: spacing.sm,
+    alignItems: 'flex-start',
+  },
   title: {
     marginTop: spacing.lg,
     marginBottom: spacing.xl,

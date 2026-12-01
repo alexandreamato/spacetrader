@@ -3,37 +3,46 @@
 // Dramatic launch screen with neon title and game options
 // =============================================================================
 
-import React, { useEffect, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import React, { useState } from 'react';
+import { Image, Platform, StyleSheet, View } from 'react-native';
+import { TITLE_ART } from '../components/art/Art';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { useGameStore } from '../store/game-store';
-import { hasSavedGame } from '../store/persistence';
 import { colors, spacing } from '../theme';
 import RetroButton from '../components/common/RetroButton';
 import RetroText from '../components/common/RetroText';
+import AlertModal from '../components/common/AlertModal';
+import appConfig from '../../app.json';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Title'>;
 
 const MONO_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+const APP_VERSION = appConfig.expo.version;
 
 export default function TitleScreen({ navigation }: Props) {
-  const { loadGame } = useGameStore();
-  const [savedGameExists, setSavedGameExists] = useState(false);
-
-  useEffect(() => {
-    hasSavedGame().then((exists) => {
-      setSavedGameExists(exists);
-    });
-  }, []);
+  const isLoaded = useGameStore((s) => s.isLoaded);
+  const hasGame = useGameStore((s) => s.gameState != null);
+  const [confirmNew, setConfirmNew] = useState(false);
 
   const handleNewGame = () => {
+    if (hasGame) {
+      // Starting over overwrites the saved commander: ask first.
+      setConfirmNew(true);
+      return;
+    }
     navigation.navigate('NewGame');
   };
 
-  const handleContinue = async () => {
-    await loadGame();
-    navigation.navigate('Main');
+  const handleContinue = () => {
+    // The saved game is restored by the store on launch. Rebuild the stack
+    // so a game saved mid-trip or mid-encounter resumes where it was, and
+    // the title screen is not left underneath the game.
+    const { inTransit, encounterState } = useGameStore.getState();
+    const routes: { name: 'Main' | 'Warp' | 'Encounter' }[] = [{ name: 'Main' }];
+    if (inTransit || encounterState) routes.push({ name: 'Warp' });
+    if (encounterState) routes.push({ name: 'Encounter' });
+    navigation.reset({ index: routes.length - 1, routes });
   };
 
   const handleHighScores = () => {
@@ -42,6 +51,7 @@ export default function TitleScreen({ navigation }: Props) {
 
   return (
     <View style={styles.container}>
+      <Image source={TITLE_ART} style={styles.art} resizeMode="cover" accessible={false} />
       {/* Star field decorative dots */}
       <View style={styles.starField}>
         {Array.from({ length: 30 }).map((_, i) => (
@@ -109,7 +119,7 @@ export default function TitleScreen({ navigation }: Props) {
             center
             style={styles.version}
           >
-            v2.0
+            v{APP_VERSION}
           </RetroText>
         </View>
 
@@ -120,11 +130,12 @@ export default function TitleScreen({ navigation }: Props) {
               title="New Game"
               onPress={handleNewGame}
               color={colors.cyan}
+              disabled={!isLoaded}
               fullWidth
             />
           </View>
 
-          {savedGameExists && (
+          {isLoaded && hasGame && (
             <View style={styles.buttonWrapper}>
               <RetroButton
                 title="Continue"
@@ -143,18 +154,49 @@ export default function TitleScreen({ navigation }: Props) {
               fullWidth
             />
           </View>
+
+          <View style={styles.buttonWrapper}>
+            <RetroButton
+              title="About"
+              onPress={() => navigation.navigate('About')}
+              color={colors.textSecondary}
+              fullWidth
+            />
+          </View>
         </View>
 
         {/* Footer */}
         <View style={styles.footer}>
-          <RetroText size="xs" color={colors.textDim} center>
+          <RetroText size="xs" color={colors.textSecondary} center>
             Based on the original PalmOS game
           </RetroText>
-          <RetroText size="xs" color={colors.textDim} center>
+          <RetroText size="xs" color={colors.textSecondary} center>
             by Pieter Spronck
           </RetroText>
         </View>
       </View>
+
+      <AlertModal
+        visible={confirmNew}
+        title="New Game"
+        message="Starting a new game will erase your current commander. Are you sure?"
+        onClose={() => setConfirmNew(false)}
+        buttons={[
+          {
+            text: 'Cancel',
+            onPress: () => setConfirmNew(false),
+            color: colors.textSecondary,
+          },
+          {
+            text: 'New Game',
+            onPress: () => {
+              setConfirmNew(false);
+              navigation.navigate('NewGame');
+            },
+            color: colors.red,
+          },
+        ]}
+      />
     </View>
   );
 }
@@ -164,8 +206,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0A0E1A',
   },
+  art: {
+    ...StyleSheet.absoluteFill,
+    width: '100%',
+    height: '100%',
+    opacity: 0.9,
+  },
   starField: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   star: {
     position: 'absolute',
@@ -192,8 +240,10 @@ const styles = StyleSheet.create({
     fontFamily: MONO_FONT,
     textShadowColor: 'rgba(0, 240, 255, 0.5)',
     textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 20,
+    textShadowRadius: 10,
     lineHeight: 56,
+    paddingHorizontal: 24,
+    backgroundColor: 'transparent',
   },
   subtitleContainer: {
     flexDirection: 'row',
@@ -225,7 +275,12 @@ const styles = StyleSheet.create({
   },
   footer: {
     position: 'absolute',
-    bottom: 48,
+    bottom: 40,
+    alignSelf: 'center',
     alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(5, 7, 15, 0.72)',
   },
 });

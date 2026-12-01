@@ -13,6 +13,7 @@ import {
   CLEANSCORE,
   COSTMOON,
   MAXCREW,
+  MAXCREWMEMBER,
   MAXTRADEITEM,
   MAXWEAPON,
   MAXSHIELD,
@@ -107,9 +108,9 @@ export function getLoan(
   maxAmount: number,
   debt: number,
 ): { creditsDelta: number; newDebt: number } {
-  const loanAmount = Math.min(maxAmount - debt, amount);
+  const loanAmount = Math.floor(Math.min(maxAmount - debt, amount));
 
-  if (loanAmount <= 0) {
+  if (!(loanAmount > 0)) {
     return { creditsDelta: 0, newDebt: debt };
   }
 
@@ -139,6 +140,10 @@ export function payBack(
 ): { credits: number; debt: number } {
   let payAmount = Math.min(debt, amount);
   payAmount = Math.min(payAmount, credits);
+  if (!(payAmount > 0)) {
+    return { credits, debt };
+  }
+  payAmount = Math.floor(payAmount);
 
   return {
     credits: credits - payAmount,
@@ -208,17 +213,19 @@ export function payInterest(
  * The premium is based on the ship's value (without cargo) and is reduced
  * by a no-claim bonus (up to 90%).
  *
- * @param ship    - Commander's ship
- * @param noClaim - Number of no-claim days
- * @returns         Daily insurance cost in credits
+ * @param ship         - Commander's ship
+ * @param noClaim      - Number of no-claim days
+ * @param scarabStatus - Scarab quest status (affects hull strength)
+ * @returns              Daily insurance cost in credits
  */
 export function calculateInsurance(
   ship: Ship,
   noClaim: number,
+  scarabStatus: number = 0,
 ): number {
-  // We need CurrentShipPriceWithoutCargo(true) for insurance calculation.
-  // Since we don't have full game state, we compute the ship price inline.
-  const shipPriceForInsurance = currentShipPriceWithoutCargo(ship, 0, true);
+  // CurrentShipPriceWithoutCargo(true); scarabStatus matters because the
+  // upgraded hull changes the repair-cost deduction.
+  const shipPriceForInsurance = currentShipPriceWithoutCargo(ship, scarabStatus, true);
 
   return Math.max(
     1,
@@ -273,8 +280,9 @@ export function payInsurance(
   ship: Ship,
   noClaim: number,
   credits: number,
+  scarabStatus: number = 0,
 ): { credits: number; noClaim: number } {
-  const premium = calculateInsurance(ship, noClaim);
+  const premium = calculateInsurance(ship, noClaim, scarabStatus);
   return {
     credits: credits - premium,
     noClaim: noClaim + 1,
@@ -299,11 +307,15 @@ export function payInsurance(
 export function mercenaryMoney(
   ship: Ship,
   mercenaries: CrewMember[],
+  wildStatus: number = 0,
 ): number {
   let toPay = 0;
 
   for (let i = 1; i < MAXCREW; i++) {
     const crewIndex = ship.crew[i];
+    // MERCENARYHIREPRICE: crew index >= MAXCREWMEMBER is free once Wild
+    // has been delivered (WildStatus == 2).
+    if (crewIndex >= MAXCREWMEMBER && wildStatus === 2) continue;
     if (crewIndex >= 0 && crewIndex < mercenaries.length) {
       const m = mercenaries[crewIndex];
       toPay += (m.pilot + m.fighter + m.trader + m.engineer) * 3;

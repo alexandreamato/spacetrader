@@ -14,7 +14,37 @@
  * GetRandom(max) - returns an integer from 0 to max-1
  */
 export function getRandom(max: number): number {
-  return Math.floor(Math.random() * max);
+  return Math.floor(randomSource() * max);
+}
+
+let randomSource: () => number = Math.random;
+
+/** Small deterministic PRNG (mulberry32) returning floats in [0, 1). */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Replace the random source (tests, replays). Pass Math.random to reset. */
+export function setRandomSource(fn: () => number): void {
+  randomSource = fn;
+}
+
+/** Run fn with a deterministic random source, then restore the previous one. */
+export function withSeededRandom<T>(seed: number, fn: () => T): T {
+  const previous = randomSource;
+  randomSource = seededRandom(seed);
+  try {
+    return fn();
+  } finally {
+    randomSource = previous;
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -29,12 +59,17 @@ export function sqr(a: number): number {
 }
 
 /**
- * Integer square root (used for distance calculations).
- * Returns floor(sqrt(n)), or 0 for negative inputs.
+ * Integer square root as in Math.c sqrt(): rounds to the NEAREST integer
+ * (ties go up), not down. Returns 0 for non-positive inputs.
  */
 export function intSqrt(n: number): number {
-  if (n < 0) return 0;
-  return Math.floor(Math.sqrt(n));
+  if (n <= 0) return 0;
+  // Smallest i with i*i >= n
+  let i = Math.floor(Math.sqrt(n));
+  while (i * i < n) i++;
+  while (i > 0 && (i - 1) * (i - 1) >= n) i--;
+  if (i > 0 && i * i - n > n - (i - 1) * (i - 1)) i--;
+  return i;
 }
 
 /**

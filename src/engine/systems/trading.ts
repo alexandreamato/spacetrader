@@ -103,13 +103,18 @@ export function standardPrice(
  * This sets the base sell prices for the system. Call recalculateBuyPrices()
  * afterwards to compute the corresponding buy prices.
  *
- * @param systemId     - Index of the solar system
- * @param solarSystems - Array of all solar systems
- * @returns              Object with sellPrice array (length 10)
+ * @param systemId          - Index of the solar system
+ * @param solarSystems      - Array of all solar systems
+ * @param policeRecordScore - Commander's police record score. Criminals
+ *                            (score < DUBIOUSSCORE) get only 90% of the price
+ *                            when selling, as in the original. Callers must
+ *                            pass it; omitting it assumes a non-criminal.
+ * @returns                   Object with sellPrice array (length 10)
  */
 export function determinePrices(
   systemId: number,
   solarSystems: SolarSystem[],
+  policeRecordScore: number = DUBIOUSSCORE,
 ): { sellPrice: number[] } {
   const system = solarSystems[systemId];
   const sellPrice: number[] = new Array(MAXTRADEITEM).fill(0);
@@ -148,9 +153,26 @@ export function determinePrices(
     }
 
     sellPrice[i] = basePrice;
+    if (policeRecordScore < DUBIOUSSCORE) {
+      // Criminals have to pay off an intermediary
+      sellPrice[i] = Math.floor((sellPrice[i] * 90) / 100);
+    }
   }
 
   return { sellPrice };
+}
+
+// -----------------------------------------------------------------------------
+// Recalculate Sell Prices
+// -----------------------------------------------------------------------------
+
+/**
+ * After erasure of the police record, selling prices must be recalculated
+ * (the criminal 90% intermediary cut no longer applies).
+ * Ported from Skill.c RecalculateSellPrices().
+ */
+export function recalculateSellPrices(sellPrice: number[]): number[] {
+  return sellPrice.map((p) => Math.floor((p * 100) / 90));
 }
 
 // -----------------------------------------------------------------------------
@@ -256,6 +278,9 @@ export function recalculateBuyPrices(
  * @param leaveEmpty          - Number of cargo bays to leave empty
  * @param japoriDiseaseStatus - Japori quest status (affects cargo bays)
  * @param reactorStatus       - Reactor quest status (affects cargo bays)
+ * @param spendable           - ToSpend(): credits available after reserving
+ *                              money for mercenaries/insurance when the
+ *                              "reserve money" option is on (defaults to credits)
  * @returns                     Updated state, or null if purchase is impossible
  */
 export function buyCargo(
@@ -270,6 +295,7 @@ export function buyCargo(
   leaveEmpty: number,
   japoriDiseaseStatus: number,
   reactorStatus: number,
+  spendable: number = credits,
 ): {
   ship: Ship;
   credits: number;
@@ -289,11 +315,11 @@ export function buyCargo(
   if (bays - filled - leaveEmpty <= 0) return null;
 
   // Can't afford even one
-  if (credits < buyPrice[index]) return null;
+  if (spendable < buyPrice[index]) return null;
 
   let toBuy = Math.min(amount, systemQty[index]);
   toBuy = Math.min(toBuy, bays - filled - leaveEmpty);
-  toBuy = Math.min(toBuy, Math.floor(credits / buyPrice[index]));
+  toBuy = Math.min(toBuy, Math.floor(spendable / buyPrice[index]));
 
   if (toBuy <= 0) return null;
 
@@ -334,6 +360,7 @@ export function buyCargo(
  * @param operation         - SELL_CARGO, DUMP_CARGO, or JETTISON_CARGO
  * @param difficulty        - Current game difficulty (0-4)
  * @param policeRecordScore - Commander's police record score
+ * @param spendable         - ToSpend() (defaults to credits); limits dumping
  * @returns                   Updated state
  */
 export function sellCargo(
@@ -346,6 +373,7 @@ export function sellCargo(
   operation: number,
   difficulty: number,
   policeRecordScore: number,
+  spendable: number = credits,
 ): {
   ship: Ship;
   credits: number;
@@ -387,7 +415,7 @@ export function sellCargo(
   if (operation === CargoSellOperation.DUMP_CARGO) {
     // Dumping costs money: 5 * (difficulty + 1) per unit
     const dumpCost = 5 * (difficulty + 1);
-    toSell = Math.min(toSell, Math.floor(newCredits / dumpCost));
+    toSell = Math.min(toSell, Math.floor(Math.max(0, spendable) / dumpCost));
   }
 
   // Adjust the average buying price proportionally

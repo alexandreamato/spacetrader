@@ -43,6 +43,7 @@ export const MAXRANGE = 20;
 export const MAXPOLITICS = 17;
 export const MAXTECHLEVEL = 8;
 export const MAXSIZE = 5;
+export const MAXSTATUS = 8;
 export const MAXRESOURCES = 13;
 export const MAXPOLICERECORD = 10;
 export const MAXREPUTATION = 9;
@@ -130,17 +131,17 @@ export const shipTypes: ShipTypeData[] = [
   { name: "Firefly",       cargoBays: 20,  weaponSlots: 1, shieldSlots: 1, gadgetSlots: 1, crewQuarters: 1, fuelTanks: 17, minTechLevel: 5, costOfFuel: 3,  price: 25000,    bounty: 75,   occurrence: 20, hullStrength: 100, police: 0,  pirates: 0,  traders: 0,  repairCosts: 1,  size: 1 },
   { name: "Mosquito",      cargoBays: 15,  weaponSlots: 2, shieldSlots: 1, gadgetSlots: 1, crewQuarters: 1, fuelTanks: 13, minTechLevel: 5, costOfFuel: 5,  price: 30000,    bounty: 100,  occurrence: 20, hullStrength: 100, police: 0,  pirates: 1,  traders: 0,  repairCosts: 1,  size: 1 },
   { name: "Bumblebee",     cargoBays: 25,  weaponSlots: 1, shieldSlots: 2, gadgetSlots: 2, crewQuarters: 2, fuelTanks: 15, minTechLevel: 5, costOfFuel: 7,  price: 60000,    bounty: 125,  occurrence: 15, hullStrength: 100, police: 1,  pirates: 1,  traders: 0,  repairCosts: 1,  size: 2 },
-  { name: "Beetle",        cargoBays: 50,  weaponSlots: 0, shieldSlots: 1, gadgetSlots: 1, crewQuarters: 3, fuelTanks: 14, minTechLevel: 5, costOfFuel: 10, price: 80000,    bounty: 150,  occurrence: 3,  hullStrength: 50,  police: -1, pirates: -1, traders: 0,  repairCosts: 1,  size: 2 },
+  { name: "Beetle",        cargoBays: 50,  weaponSlots: 0, shieldSlots: 1, gadgetSlots: 1, crewQuarters: 3, fuelTanks: 14, minTechLevel: 5, costOfFuel: 10, price: 80000,    bounty: 50,   occurrence: 3,  hullStrength: 50,  police: -1, pirates: -1, traders: 0,  repairCosts: 1,  size: 2 },
   { name: "Hornet",        cargoBays: 20,  weaponSlots: 3, shieldSlots: 2, gadgetSlots: 1, crewQuarters: 2, fuelTanks: 16, minTechLevel: 6, costOfFuel: 15, price: 100000,   bounty: 200,  occurrence: 6,  hullStrength: 150, police: 2,  pirates: 3,  traders: 1,  repairCosts: 2,  size: 3 },
   { name: "Grasshopper",   cargoBays: 30,  weaponSlots: 2, shieldSlots: 2, gadgetSlots: 3, crewQuarters: 3, fuelTanks: 15, minTechLevel: 6, costOfFuel: 15, price: 150000,   bounty: 300,  occurrence: 2,  hullStrength: 150, police: 3,  pirates: 4,  traders: 2,  repairCosts: 3,  size: 3 },
-  { name: "Termite",       cargoBays: 60,  weaponSlots: 1, shieldSlots: 3, gadgetSlots: 2, crewQuarters: 3, fuelTanks: 13, minTechLevel: 7, costOfFuel: 20, price: 225000,   bounty: 500,  occurrence: 2,  hullStrength: 200, police: 4,  pirates: 5,  traders: 3,  repairCosts: 4,  size: 4 },
-  { name: "Wasp",          cargoBays: 35,  weaponSlots: 3, shieldSlots: 2, gadgetSlots: 2, crewQuarters: 3, fuelTanks: 14, minTechLevel: 7, costOfFuel: 20, price: 300000,   bounty: 750,  occurrence: 2,  hullStrength: 200, police: 5,  pirates: 6,  traders: 4,  repairCosts: 5,  size: 4 },
+  { name: "Termite",       cargoBays: 60,  weaponSlots: 1, shieldSlots: 3, gadgetSlots: 2, crewQuarters: 3, fuelTanks: 13, minTechLevel: 7, costOfFuel: 20, price: 225000,   bounty: 300,  occurrence: 2,  hullStrength: 200, police: 4,  pirates: 5,  traders: 3,  repairCosts: 4,  size: 4 },
+  { name: "Wasp",          cargoBays: 35,  weaponSlots: 3, shieldSlots: 2, gadgetSlots: 2, crewQuarters: 3, fuelTanks: 14, minTechLevel: 7, costOfFuel: 20, price: 300000,   bounty: 500,  occurrence: 2,  hullStrength: 200, police: 5,  pirates: 6,  traders: 4,  repairCosts: 5,  size: 4 },
   // Non-buyable ships (special encounters)
-  { name: "Space monster",  cargoBays: 0,  weaponSlots: 3, shieldSlots: 0, gadgetSlots: 0, crewQuarters: 1, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 500000,   bounty: 0,    occurrence: 0,  hullStrength: 500, police: -1, pirates: -1, traders: -1, repairCosts: 1,  size: 4 },
-  { name: "Dragonfly",      cargoBays: 0,  weaponSlots: 2, shieldSlots: 3, gadgetSlots: 0, crewQuarters: 1, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 500000,   bounty: 0,    occurrence: 0,  hullStrength: 10,  police: -1, pirates: -1, traders: -1, repairCosts: 1,  size: 1 },
-  { name: "Mantis",          cargoBays: 0,  weaponSlots: 3, shieldSlots: 1, gadgetSlots: 0, crewQuarters: 3, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 500000,   bounty: 0,    occurrence: 0,  hullStrength: 300, police: -1, pirates: -1, traders: -1, repairCosts: 1,  size: 2 },
-  { name: "Scarab",          cargoBays: 20, weaponSlots: 2, shieldSlots: 0, gadgetSlots: 0, crewQuarters: 2, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 500000,   bounty: 0,    occurrence: 0,  hullStrength: 400, police: -1, pirates: -1, traders: -1, repairCosts: 1,  size: 3 },
-  { name: "Bottle",          cargoBays: 0,  weaponSlots: 0, shieldSlots: 0, gadgetSlots: 0, crewQuarters: 0, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 100,      bounty: 0,    occurrence: 0,  hullStrength: 10,  police: -1, pirates: -1, traders: -1, repairCosts: 1,  size: 0 },
+  { name: "Space monster",  cargoBays: 0,  weaponSlots: 3, shieldSlots: 0, gadgetSlots: 0, crewQuarters: 1, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 500000,   bounty: 0,    occurrence: 0,  hullStrength: 500, police: 8,  pirates: 8,  traders: 8 , repairCosts: 1,  size: 4 },
+  { name: "Dragonfly",      cargoBays: 0,  weaponSlots: 2, shieldSlots: 3, gadgetSlots: 2, crewQuarters: 1, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 500000,   bounty: 0,    occurrence: 0,  hullStrength: 10,  police: 8,  pirates: 8,  traders: 8 , repairCosts: 1,  size: 1 },
+  { name: "Mantis",          cargoBays: 0,  weaponSlots: 3, shieldSlots: 1, gadgetSlots: 3, crewQuarters: 3, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 500000,   bounty: 0,    occurrence: 0,  hullStrength: 300, police: 8,  pirates: 8,  traders: 8 , repairCosts: 1,  size: 2 },
+  { name: "Scarab",          cargoBays: 20, weaponSlots: 2, shieldSlots: 0, gadgetSlots: 0, crewQuarters: 2, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 500000,   bounty: 0,    occurrence: 0,  hullStrength: 400, police: 8,  pirates: 8,  traders: 8 , repairCosts: 1,  size: 3 },
+  { name: "Bottle",          cargoBays: 0,  weaponSlots: 0, shieldSlots: 0, gadgetSlots: 0, crewQuarters: 0, fuelTanks: 1,  minTechLevel: 8, costOfFuel: 1,  price: 100,      bounty: 0,    occurrence: 0,  hullStrength: 10,  police: 8,  pirates: 8,  traders: 8 , repairCosts: 1,  size: 1 },
 ];
 
 // -----------------------------------------------------------------------------
@@ -157,8 +158,8 @@ export const tradeItems: TradeItemData[] = [
   { name: "Firearms",    techProduction: 3, techUsage: 1, techTopProduction: 5, priceLowTech: 1250, priceInc: -75, variance: 100, doublePriceStatus: 1, cheapResource: 12, expensiveResource: -1, minTradePrice: 600,  maxTradePrice: 1100, roundOff: 25 },
   { name: "Medicine",    techProduction: 4, techUsage: 1, techTopProduction: 6, priceLowTech: 650,  priceInc: -20, variance: 10, doublePriceStatus: 2,  cheapResource: 10, expensiveResource: -1, minTradePrice: 400,  maxTradePrice: 700,  roundOff: 25 },
   { name: "Machines",    techProduction: 4, techUsage: 3, techTopProduction: 5, priceLowTech: 900,  priceInc: -30, variance: 5,  doublePriceStatus: 7,  cheapResource: -1, expensiveResource: -1, minTradePrice: 600,  maxTradePrice: 800,  roundOff: 25 },
-  { name: "Narcotics",   techProduction: 5, techUsage: 0, techTopProduction: 5, priceLowTech: 3500, priceInc: -125, variance: 150, doublePriceStatus: -1, cheapResource: 9, expensiveResource: -1, minTradePrice: 2000, maxTradePrice: 3000, roundOff: 50 },
-  { name: "Robots",      techProduction: 6, techUsage: 4, techTopProduction: 7, priceLowTech: 5000, priceInc: -150, variance: 100, doublePriceStatus: -1, cheapResource: -1, expensiveResource: -1, minTradePrice: 3500, maxTradePrice: 5000, roundOff: 100 },
+  { name: "Narcotics",   techProduction: 5, techUsage: 0, techTopProduction: 5, priceLowTech: 3500, priceInc: -125, variance: 150, doublePriceStatus: 4,  cheapResource: 9, expensiveResource: -1, minTradePrice: 2000, maxTradePrice: 3000, roundOff: 50 },
+  { name: "Robots",      techProduction: 6, techUsage: 4, techTopProduction: 7, priceLowTech: 5000, priceInc: -150, variance: 100, doublePriceStatus: 7,  cheapResource: -1, expensiveResource: -1, minTradePrice: 3500, maxTradePrice: 5000, roundOff: 100 },
 ];
 
 // -----------------------------------------------------------------------------
@@ -201,23 +202,23 @@ export const gadgets: GadgetData[] = [
 
 export const politics: PoliticsData[] = [
   //                         name                  reactIll strPol strPir strTrd minTech maxTech bribe  drugs  guns   wanted
-  { name: "Anarchy",         reactionIllegal: 0,  strengthPolice: 0, strengthPirates: 7, strengthTraders: 1, minTechLevel: 0, maxTechLevel: 5, bribeLevel: 7, drugsOK: true,  firearmsOK: true,  wanted: -1 },
-  { name: "Capitalist State", reactionIllegal: 2, strengthPolice: 3, strengthPirates: 2, strengthTraders: 7, minTechLevel: 4, maxTechLevel: 7, bribeLevel: 1, drugsOK: true,  firearmsOK: true,  wanted: -1 },
+  { name: "Anarchy",         reactionIllegal: 0,  strengthPolice: 0, strengthPirates: 7, strengthTraders: 1, minTechLevel: 0, maxTechLevel: 5, bribeLevel: 7, drugsOK: true,  firearmsOK: true,  wanted: 2 },
+  { name: "Capitalist State", reactionIllegal: 2, strengthPolice: 3, strengthPirates: 2, strengthTraders: 7, minTechLevel: 4, maxTechLevel: 7, bribeLevel: 1, drugsOK: true,  firearmsOK: true,  wanted: 3 },
   { name: "Communist State",  reactionIllegal: 6, strengthPolice: 6, strengthPirates: 4, strengthTraders: 4, minTechLevel: 1, maxTechLevel: 5, bribeLevel: 5, drugsOK: true,  firearmsOK: true,  wanted: -1 },
-  { name: "Confederacy",      reactionIllegal: 5, strengthPolice: 4, strengthPirates: 3, strengthTraders: 5, minTechLevel: 1, maxTechLevel: 6, bribeLevel: 3, drugsOK: true,  firearmsOK: true,  wanted: -1 },
-  { name: "Corporate State",  reactionIllegal: 4, strengthPolice: 6, strengthPirates: 2, strengthTraders: 7, minTechLevel: 4, maxTechLevel: 7, bribeLevel: 2, drugsOK: true,  firearmsOK: true,  wanted: -1 },
-  { name: "Cybernetic State", reactionIllegal: 0, strengthPolice: 7, strengthPirates: 7, strengthTraders: 5, minTechLevel: 6, maxTechLevel: 7, bribeLevel: 0, drugsOK: false, firearmsOK: false, wanted: -1 },
-  { name: "Democracy",        reactionIllegal: 4, strengthPolice: 3, strengthPirates: 2, strengthTraders: 5, minTechLevel: 3, maxTechLevel: 7, bribeLevel: 2, drugsOK: true,  firearmsOK: true,  wanted: -1 },
+  { name: "Confederacy",      reactionIllegal: 5, strengthPolice: 4, strengthPirates: 3, strengthTraders: 5, minTechLevel: 1, maxTechLevel: 6, bribeLevel: 3, drugsOK: true,  firearmsOK: true,  wanted: 4 },
+  { name: "Corporate State",  reactionIllegal: 2, strengthPolice: 6, strengthPirates: 2, strengthTraders: 7, minTechLevel: 4, maxTechLevel: 7, bribeLevel: 2, drugsOK: true,  firearmsOK: true,  wanted: 9 },
+  { name: "Cybernetic State", reactionIllegal: 0, strengthPolice: 7, strengthPirates: 7, strengthTraders: 5, minTechLevel: 6, maxTechLevel: 7, bribeLevel: 0, drugsOK: false, firearmsOK: false, wanted: 3 },
+  { name: "Democracy",        reactionIllegal: 4, strengthPolice: 3, strengthPirates: 2, strengthTraders: 5, minTechLevel: 3, maxTechLevel: 7, bribeLevel: 2, drugsOK: true,  firearmsOK: true,  wanted: 4 },
   { name: "Dictatorship",     reactionIllegal: 3, strengthPolice: 4, strengthPirates: 5, strengthTraders: 3, minTechLevel: 0, maxTechLevel: 7, bribeLevel: 2, drugsOK: true,  firearmsOK: true,  wanted: -1 },
-  { name: "Fascist State",    reactionIllegal: 7, strengthPolice: 7, strengthPirates: 7, strengthTraders: 1, minTechLevel: 4, maxTechLevel: 7, bribeLevel: 0, drugsOK: false, firearmsOK: true,  wanted: -1 },
-  { name: "Feudal State",     reactionIllegal: 1, strengthPolice: 1, strengthPirates: 6, strengthTraders: 2, minTechLevel: 0, maxTechLevel: 3, bribeLevel: 6, drugsOK: true,  firearmsOK: true,  wanted: -1 },
-  { name: "Military State",   reactionIllegal: 7, strengthPolice: 7, strengthPirates: 0, strengthTraders: 6, minTechLevel: 2, maxTechLevel: 7, bribeLevel: 0, drugsOK: false, firearmsOK: true,  wanted: -1 },
-  { name: "Monarchy",         reactionIllegal: 3, strengthPolice: 4, strengthPirates: 3, strengthTraders: 4, minTechLevel: 0, maxTechLevel: 5, bribeLevel: 4, drugsOK: true,  firearmsOK: true,  wanted: -1 },
+  { name: "Fascist State",    reactionIllegal: 7, strengthPolice: 7, strengthPirates: 7, strengthTraders: 1, minTechLevel: 4, maxTechLevel: 7, bribeLevel: 0, drugsOK: false, firearmsOK: true,  wanted: 7 },
+  { name: "Feudal State",     reactionIllegal: 1, strengthPolice: 1, strengthPirates: 6, strengthTraders: 2, minTechLevel: 0, maxTechLevel: 3, bribeLevel: 6, drugsOK: true,  firearmsOK: true,  wanted: 5 },
+  { name: "Military State",   reactionIllegal: 7, strengthPolice: 7, strengthPirates: 0, strengthTraders: 6, minTechLevel: 2, maxTechLevel: 7, bribeLevel: 0, drugsOK: false, firearmsOK: true,  wanted: 9 },
+  { name: "Monarchy",         reactionIllegal: 3, strengthPolice: 4, strengthPirates: 3, strengthTraders: 4, minTechLevel: 0, maxTechLevel: 5, bribeLevel: 4, drugsOK: true,  firearmsOK: true,  wanted: 6 },
   { name: "Pacifist State",   reactionIllegal: 7, strengthPolice: 2, strengthPirates: 1, strengthTraders: 5, minTechLevel: 0, maxTechLevel: 3, bribeLevel: 1, drugsOK: true,  firearmsOK: false, wanted: -1 },
   { name: "Socialist State",  reactionIllegal: 4, strengthPolice: 2, strengthPirates: 5, strengthTraders: 3, minTechLevel: 0, maxTechLevel: 5, bribeLevel: 6, drugsOK: true,  firearmsOK: true,  wanted: -1 },
   { name: "State of Satori",  reactionIllegal: 0, strengthPolice: 1, strengthPirates: 1, strengthTraders: 1, minTechLevel: 0, maxTechLevel: 1, bribeLevel: 0, drugsOK: false, firearmsOK: false, wanted: -1 },
-  { name: "Technocracy",      reactionIllegal: 1, strengthPolice: 6, strengthPirates: 3, strengthTraders: 6, minTechLevel: 4, maxTechLevel: 7, bribeLevel: 2, drugsOK: true,  firearmsOK: true,  wanted: -1 },
-  { name: "Theocracy",        reactionIllegal: 5, strengthPolice: 6, strengthPirates: 1, strengthTraders: 4, minTechLevel: 0, maxTechLevel: 5, bribeLevel: 0, drugsOK: true,  firearmsOK: true,  wanted: -1 },
+  { name: "Technocracy",      reactionIllegal: 1, strengthPolice: 6, strengthPirates: 3, strengthTraders: 6, minTechLevel: 4, maxTechLevel: 7, bribeLevel: 2, drugsOK: true,  firearmsOK: true,  wanted: 0 },
+  { name: "Theocracy",        reactionIllegal: 5, strengthPolice: 6, strengthPirates: 1, strengthTraders: 4, minTechLevel: 0, maxTechLevel: 4, bribeLevel: 0, drugsOK: true,  firearmsOK: true,  wanted: 8 },
 ];
 
 // -----------------------------------------------------------------------------
@@ -266,7 +267,7 @@ export const solarSystemNames: string[] = [
   "Balosnee",    // 5
   "Baratas",     // 6
   "Brax",        // 7
-  "Brecel",      // 8
+  "Bretel",      // 8
   "Calondia",    // 9
   "Campor",      // 10
   "Capelle",     // 11
@@ -274,7 +275,7 @@ export const solarSystemNames: string[] = [
   "Castor",      // 13
   "Cestus",      // 14
   "Cheron",      // 15
-  "Courscant",   // 16
+  "Courteney",   // 16
   "Daled",       // 17
   "Damast",      // 18
   "Davlos",      // 19
@@ -291,7 +292,7 @@ export const solarSystemNames: string[] = [
   "Fourmi",      // 30
   "Frolix",      // 31
   "Gemulon",     // 32
-  "Guinan",      // 33
+  "Guinifer",    // 33
   "Hades",       // 34
   "Hamlet",      // 35
   "Helena",      // 36
@@ -381,37 +382,37 @@ export const solarSystemNames: string[] = [
 ];
 
 export const mercenaryNames: string[] = [
-  "Commander",   // 0 - placeholder for the player
-  "Alyssa",      // 1
-  "Armatur",     // 2
-  "Benatas",     // 3
-  "C2U2",        // 4
-  "Chi'Ti",      // 5
-  "Crystal",     // 6
-  "Dane",        // 7
-  "Deirdre",     // 8
-  "Firebon",     // 9
-  "Galen",       // 10
-  "Gunt",        // 11
-  "Hamsat",      // 12
-  "Isshier",     // 13
-  "Jarek",       // 14
-  "Jerei",       // 15
-  "Jeremiah",    // 16
-  "Knorr",       // 17
-  "Krydon",      // 18
-  "Luis",        // 19
-  "Mercedez",    // 20
-  "Milete",      // 21
-  "Muri-L",      // 22
-  "Mysteri",     // 23
-  "Nandi",       // 24
-  "Orestes",     // 25
-  "Pancho",      // 26
-  "PS37",        // 27
-  "Quarck",      // 28
-  "Sosumi",      // 29
-  "Uma",         // 30
+  "Commander",  // 0 - placeholder for the player
+  "Alyssa",     // 1
+  "Armatur",    // 2
+  "Bentos",     // 3
+  "C2U2",       // 4
+  "Chi'Ti",     // 5
+  "Crystal",    // 6
+  "Dane",       // 7
+  "Deirdre",    // 8
+  "Doc",        // 9
+  "Draco",      // 10
+  "Iranda",     // 11
+  "Jeremiah",   // 12
+  "Jujubal",    // 13
+  "Krydon",     // 14
+  "Luis",       // 15
+  "Mercedez",   // 16
+  "Milete",     // 17
+  "Muri-L",     // 18
+  "Mystyc",     // 19
+  "Nandi",      // 20
+  "Orestes",    // 21
+  "Pancho",     // 22
+  "PS37",       // 23
+  "Quarck",     // 24
+  "Sosumi",     // 25
+  "Uma",        // 26
+  "Wesley",     // 27
+  "Wonton",     // 28
+  "Yorvick",    // 29
+  "Zeethibal",  // 30 - anagram for Elizabeth; Jonathan Wild's nephew
 ];
 
 export const techLevelNames: string[] = [
@@ -538,7 +539,7 @@ export const specialEvents: SpecialEventData[] = [
     questString: "You bought a moon in the Utopia system. Retire there to win the game.",
     price: 0,
     occurrence: 0,
-    justAMessage: true,
+    justAMessage: false, // Yes/No: retiring ends the game (Global.c)
   },
   // 7: MOON_FOR_SALE
   {
@@ -556,12 +557,12 @@ export const specialEvents: SpecialEventData[] = [
     occurrence: 3,
     justAMessage: false,
   },
-  // 9: TRIBBLE
+  // 9: TRIBBLE (sells you a tribble; titled "Merchant Prince" in the original)
   {
-    title: "Tribble Buyer",
-    questString: "An alien is willing to buy tribbles for a good price.",
-    price: 0,
-    occurrence: 3,
+    title: "Merchant Prince",
+    questString: "A strange merchant offers you a cute furry tribble for a low price.",
+    price: 1000,
+    occurrence: 1,
     justAMessage: false,
   },
   // 10: ERASE_RECORD
@@ -572,11 +573,11 @@ export const specialEvents: SpecialEventData[] = [
     occurrence: 3,
     justAMessage: false,
   },
-  // 11: BUY_TRIBBLE
+  // 11: BUY_TRIBBLE (alien buys your tribbles)
   {
-    title: "Tribble",
-    questString: "A strange merchant offers you a cute furry tribble for a low price.",
-    price: 1000,
+    title: "Tribble Buyer",
+    questString: "An alien is willing to buy tribbles for a good price.",
+    price: 0,
     occurrence: 3,
     justAMessage: false,
   },
@@ -657,8 +658,8 @@ export const specialEvents: SpecialEventData[] = [
     title: "Alien Invasion",
     questString: "Aliens are planning an invasion of the Gemulon system! Warn them within a certain number of days!",
     price: 0,
-    occurrence: 1,
-    justAMessage: false,
+    occurrence: 0, // placed by StartNewGame (closest system >= 70 from Gemulon)
+    justAMessage: true,
   },
   // 22: GEMULON_INVADED
   {
@@ -681,8 +682,8 @@ export const specialEvents: SpecialEventData[] = [
     title: "Dangerous Experiment",
     questString: "While docked at this spaceport you overhear that a dangerous experiment is about to begin at the Daled system.",
     price: 0,
-    occurrence: 1,
-    justAMessage: false,
+    occurrence: 0, // placed by StartNewGame (closest system >= 70 from Daled)
+    justAMessage: true,
   },
   // 25: TRANSPORT_WILD
   {
@@ -697,7 +698,7 @@ export const specialEvents: SpecialEventData[] = [
     title: "Morgan's Reactor",
     questString: "Henry Morgan wants you to deliver an unstable reactor to Nix.",
     price: 0,
-    occurrence: 1,
+    occurrence: 0, // placed by StartNewGame (closest system >= 70 from Nix)
     justAMessage: false,
   },
   // 27: GET_SPECIAL_LASER
@@ -718,11 +719,11 @@ export const specialEvents: SpecialEventData[] = [
   },
   // 29: GET_HULL_UPGRADED
   {
-    title: "Hull Upgraded",
+    title: "Upgrade Hull",
     questString: "You got your hull upgraded for free!",
     price: 0,
     occurrence: 0,
-    justAMessage: true,
+    justAMessage: false,
   },
   // 30: SCARAB_DESTROYED
   {
@@ -798,7 +799,7 @@ export function createSpaceMonsterShip(): Ship {
     shield: [-1, -1, -1],
     shieldStrength: [0, 0, 0],
     gadget: [-1, -1, -1],
-    crew: [0, -1, -1],    // crew index 0 (placeholder)
+    crew: [MAXCREWMEMBER, -1, -1], // super stats
     fuel: 1,
     hull: 500,
     tribbles: 0,
@@ -807,17 +808,17 @@ export function createSpaceMonsterShip(): Ship {
 
 /**
  * Creates a default Dragonfly ship for the quest encounters.
- * The dragonfly has beam lasers, military lasers, and lightning + reflective + energy shields.
+ * The dragonfly has a military laser, a pulse laser and three lightning shields.
  */
 export function createDragonflyShip(): Ship {
   return {
     type: 11, // ShipTypeId.DRAGONFLY
     cargo: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     weapon: [2, 0, -1],   // Military laser, Pulse laser
-    shield: [2, 1, 0],    // Lightning, Reflective, Energy
-    shieldStrength: [350, 200, 100],
-    gadget: [-1, -1, -1],
-    crew: [0, -1, -1],
+    shield: [2, 2, 2],    // Three lightning shields
+    shieldStrength: [350, 350, 350],
+    gadget: [1, 3, -1],   // Auto-repair system, Targeting system
+    crew: [MAXCREWMEMBER, -1, -1], // super stats
     fuel: 1,
     hull: 10,
     tribbles: 0,
@@ -836,7 +837,7 @@ export function createScarabShip(): Ship {
     shield: [-1, -1, -1],
     shieldStrength: [0, 0, 0],
     gadget: [-1, -1, -1],
-    crew: [0, -1, -1],
+    crew: [MAXCREWMEMBER, -1, -1], // super stats
     fuel: 1,
     hull: 400,
     tribbles: 0,

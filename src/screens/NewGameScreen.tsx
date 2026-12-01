@@ -18,7 +18,9 @@ import QuantitySelector from '../components/common/QuantitySelector';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'NewGame'>;
 
-const TOTAL_SKILL_POINTS = 16;
+// The four skills start at 1 and add up to 2 * MAXSKILL = 20, leaving 16
+// points to distribute (NewCommanderForm in Traveler.c).
+const TOTAL_SKILL_POINTS = 2 * MAXSKILL;
 const DEFAULT_SKILL = 1;
 const MIN_SKILL = 1;
 
@@ -56,7 +58,7 @@ function SkillRow({ label, value, maxValue, onChange }: SkillRowProps) {
 }
 
 export default function NewGameScreen({ navigation }: Props) {
-  const { newGame } = useGameStore();
+  const newGame = useGameStore((s) => s.newGame);
 
   const [name, setName] = useState('');
   const [difficulty, setDifficulty] = useState(2); // Normal
@@ -76,7 +78,8 @@ export default function NewGameScreen({ navigation }: Props) {
 
   const handleStartGame = () => {
     newGame(name.trim(), difficulty, pilot, fighter, trader, engineer);
-    navigation.navigate('Main');
+    // Replace the title/new-game screens so "back" can't leave the game.
+    navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
   };
 
   return (

@@ -3,7 +3,7 @@
 // Shows nearby star systems using react-native-svg
 // =============================================================================
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -49,6 +49,11 @@ export default function ShortRangeChartScreen() {
   const ship = gameState?.ship;
   const fuel = ship ? getFuel(ship) : 0;
   const warpTarget = gameState?.warpSystem ?? -1;
+
+  // After a trip the old selection is relative to the previous system.
+  useEffect(() => {
+    setSelectedSystem(null);
+  }, [curSystemIdx]);
 
   // Compute nearby systems
   const nearbySystems = useMemo(() => {
@@ -284,6 +289,14 @@ export default function ShortRangeChartScreen() {
         <RetroText size="xs" color={colors.textDim} center style={styles.fuelLabel}>
           Fuel range: {fuel} parsecs
         </RetroText>
+        <View style={styles.galacticButton}>
+          <RetroButton
+            title="Galactic Chart"
+            onPress={() => navigation.navigate('GalacticChart')}
+            color={colors.cyan}
+            small
+          />
+        </View>
 
         {/* Selected system info panel */}
         {selectedSysData && selectedSystem != null && (
@@ -331,6 +344,10 @@ export default function ShortRangeChartScreen() {
 }
 
 const styles = StyleSheet.create({
+  galacticButton: {
+    alignItems: 'center',
+    marginTop: spacing.sm,
+  },
   content: {
     paddingVertical: spacing.sm,
   },

@@ -3,7 +3,7 @@
 // Shows information about the current system the commander is docked at
 // =============================================================================
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -14,6 +14,7 @@ import RetroText from '../components/common/RetroText';
 import RetroButton from '../components/common/RetroButton';
 import DataRow from '../components/common/DataRow';
 import NeonBorder from '../components/common/NeonBorder';
+import AlertModal from '../components/common/AlertModal';
 import { colors, spacing } from '../theme';
 import { useGameStore } from '../store/game-store';
 import {
@@ -24,13 +25,24 @@ import {
   statusNames,
   politics,
   specialEvents,
-  shipTypes,
 } from '../engine/data';
 import { realDistance } from '../engine/utils';
+import { getFuel } from '../engine/utils/ship-helpers';
+import { getWormholeDestination } from '../engine/systems/travel';
+import { isEventJustAMessage } from '../engine/systems/quests';
+import { PlanetImage } from '../components/art/Art';
 
 export default function SystemInfoScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { gameState, handleSpecialEvent, setWarpTarget } = useGameStore();
+  const gameState = useGameStore((s) => s.gameState);
+  const setWarpTarget = useGameStore((s) => s.setWarpTarget);
+  const getAvailableSpecialEvent = useGameStore((s) => s.getAvailableSpecialEvent);
+  const doSpecialEvent = useGameStore((s) => s.doSpecialEvent);
+  const payForNewspaper = useGameStore((s) => s.payForNewspaper);
+  const endGame = useGameStore((s) => s.endGame);
+
+  const [specialOpen, setSpecialOpen] = useState(false);
+  const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
 
   // Compute nearby systems within fuel range
   const nearbySystems = useMemo(() => {
@@ -38,8 +50,7 @@ export default function SystemInfoScreen() {
 
     const curSystem = gameState.mercenaries[0].curSystem;
     const system = gameState.solarSystems[curSystem];
-    const fuelTanks = shipTypes[gameState.ship.type].fuelTanks;
-    const fuelRange = gameState.ship.fuel;
+    const fuelRange = getFuel(gameState.ship);
 
     const nearby: { index: number; name: string; distance: number }[] = [];
 
@@ -56,28 +67,14 @@ export default function SystemInfoScreen() {
       }
     }
 
-    // Also check wormholes
-    for (let w = 0; w < 3; w++) {
-      if (gameState.wormholes[w] === curSystem) {
-        const destIdx = gameState.wormholes[w + 3];
-        if (!nearby.find(s => s.index === destIdx)) {
-          nearby.push({
-            index: destIdx,
-            name: solarSystemNames[gameState.solarSystems[destIdx].nameIndex] + ' (WH)',
-            distance: 0,
-          });
-        }
-      }
-      if (gameState.wormholes[w + 3] === curSystem) {
-        const destIdx = gameState.wormholes[w];
-        if (!nearby.find(s => s.index === destIdx)) {
-          nearby.push({
-            index: destIdx,
-            name: solarSystemNames[gameState.solarSystems[destIdx].nameIndex] + ' (WH)',
-            distance: 0,
-          });
-        }
-      }
+    // A wormhole here leads one way, to the next system in the chain.
+    const whDest = getWormholeDestination(curSystem, gameState.wormholes);
+    if (whDest >= 0) {
+      nearby.push({
+        index: whDest,
+        name: solarSystemNames[gameState.solarSystems[whDest].nameIndex] + ' (WH)',
+        distance: 0,
+      });
     }
 
     nearby.sort((a, b) => a.distance - b.distance);
@@ -103,11 +100,43 @@ export default function SystemInfoScreen() {
   const size = systemSizeNames[system.size] ?? 'Unknown';
   const status = statusNames[system.status] ?? 'under no particular pressure';
 
-  const hasSpecialEvent = system.special >= 0 && system.special < specialEvents.length;
-  const specialEvent = hasSpecialEvent ? specialEvents[system.special] : null;
+  // Only offer the event when its prerequisites are met (SystemInfoEvent.c).
+  const specialIndex = getAvailableSpecialEvent();
+  const specialEvent = specialIndex >= 0 ? specialEvents[specialIndex] : null;
+
+  const handleSpecialAccept = () => {
+    setSpecialOpen(false);
+    const outcome = doSpecialEvent();
+    if (outcome.endGame != null) {
+      endGame(outcome.endGame);
+      navigation.reset({ index: 0, routes: [{ name: 'EndGame' }] });
+      return;
+    }
+    if (outcome.messages.length > 0) {
+      setNotice({
+        title: specialEvent?.title ?? 'Special Event',
+        message: outcome.messages.join('\n\n'),
+      });
+    }
+  };
+
+  const handleNewspaper = () => {
+    if (!payForNewspaper()) {
+      setNotice({
+        title: 'Newspaper',
+        message: `You can't afford the ${gameState.difficulty + 1} credits for a newspaper.`,
+      });
+      return;
+    }
+    navigation.navigate('Newspaper');
+  };
 
   return (
     <ScreenContainer scrollable>
+      <View style={{ alignItems: 'center' }}>
+        <PlanetImage resource={system.specialResources} seed={curSystem} size={220} />
+      </View>
+
       {/* System Name */}
       <RetroText size="title" color={colors.cyan} bold center style={styles.systemName}>
         {systemName}
@@ -127,43 +156,33 @@ export default function SystemInfoScreen() {
       </View>
 
       {/* Special Event */}
-      {hasSpecialEvent && specialEvent && (
+      {specialEvent && (
         <NeonBorder color={colors.purple} style={styles.eventBox}>
           <RetroText size="lg" color={colors.purple} bold>
             {specialEvent.title}
           </RetroText>
-          <RetroText size="sm" color={colors.textSecondary} style={styles.eventDescription}>
-            {specialEvent.questString}
-          </RetroText>
-          {!specialEvent.justAMessage && (
-            <View style={styles.eventButton}>
-              <RetroButton
-                title="Interact"
-                onPress={() => {
-                  handleSpecialEvent(system.special);
-                }}
-                color={colors.purple}
-                small
-              />
-            </View>
-          )}
+          <View style={styles.eventButton}>
+            <RetroButton
+              title="Special"
+              onPress={() => setSpecialOpen(true)}
+              color={colors.purple}
+              small
+            />
+          </View>
         </NeonBorder>
       )}
 
       {/* Action Buttons */}
       <View style={styles.buttonRow}>
         <RetroButton
-          title="Newspaper"
-          onPress={() => navigation.navigate('Newspaper')}
+          title={gameState.alreadyPaidForNewspaper ? 'Newspaper' : `Newspaper (${gameState.difficulty + 1} cr.)`}
+          onPress={handleNewspaper}
           color={colors.gold}
           small
         />
         <RetroButton
           title="Galactic Chart"
-          onPress={() => {
-            // Navigate to the Chart tab
-            navigation.navigate('Main');
-          }}
+          onPress={() => navigation.navigate('GalacticChart')}
           color={colors.cyan}
           small
         />
@@ -188,11 +207,35 @@ export default function SystemInfoScreen() {
               valueColor={colors.textSecondary}
               onPress={() => {
                 setWarpTarget(sys.index);
+                navigation.navigate('Warp');
               }}
             />
           ))
         )}
       </View>
+
+      {/* Special event dialog (SpecialEvent.c): Yes/No, or OK for messages */}
+      <AlertModal
+        visible={specialOpen && specialEvent != null}
+        title={specialEvent?.title ?? ''}
+        message={specialEvent?.questString ?? ''}
+        onClose={() => setSpecialOpen(false)}
+        buttons={
+          isEventJustAMessage(specialIndex)
+            ? [{ text: 'OK', onPress: handleSpecialAccept, color: colors.green }]
+            : [
+                { text: 'No', onPress: () => setSpecialOpen(false), color: colors.red },
+                { text: 'Yes', onPress: handleSpecialAccept, color: colors.green },
+              ]
+        }
+      />
+
+      <AlertModal
+        visible={notice != null}
+        title={notice?.title ?? ''}
+        message={notice?.message ?? ''}
+        onClose={() => setNotice(null)}
+      />
     </ScreenContainer>
   );
 }

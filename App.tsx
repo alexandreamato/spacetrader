@@ -2,8 +2,8 @@ import React from 'react';
 import { Platform, View } from 'react-native';
 import { NavigationContainer, Theme } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
-import { useAutoSave } from './src/hooks/useAutoSave';
 
 const MONO_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
@@ -38,14 +38,14 @@ const navTheme: Theme = {
 };
 
 export default function App() {
-  useAutoSave();
-
   return (
-    <View style={{ flex: 1 }}>
-      <NavigationContainer theme={navTheme}>
-        <StatusBar style="light" />
-        <AppNavigator />
-      </NavigationContainer>
-    </View>
+    <SafeAreaProvider>
+      <View style={{ flex: 1, backgroundColor: navTheme.colors.background }}>
+        <NavigationContainer theme={navTheme}>
+          <StatusBar style="light" />
+          <AppNavigator />
+        </NavigationContainer>
+      </View>
+    </SafeAreaProvider>
   );
 }

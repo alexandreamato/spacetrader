@@ -3,11 +3,13 @@
 // Pre-warp confirmation and travel loop
 // =============================================================================
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useIsFocused } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { useGameStore } from '../store/game-store';
+import { EndGameStatus } from '../engine/types';
 import { colors, spacing } from '../theme';
 import {
   solarSystemNames,
@@ -32,20 +34,26 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Warp'>;
 
 type WarpPhase = 'confirm' | 'traveling' | 'arrived';
 
+/** Clicks in a full trip (DoWarp sets Clicks = 21). */
+const TRIP_CLICKS = 21;
+
 export default function WarpScreen({ navigation }: Props) {
   const gameState = useGameStore((s) => s.gameState);
   const travelClicks = useGameStore((s) => s.travelClicks);
   const encounterState = useGameStore((s) => s.encounterState);
   const messages = useGameStore((s) => s.messages);
   const doWarp = useGameStore((s) => s.doWarp);
-  const processClick = useGameStore((s) => s.processClick);
-  const handleArrival = useGameStore((s) => s.handleArrival);
   const clearMessages = useGameStore((s) => s.clearMessages);
+  const isFocused = useIsFocused();
 
-  const [phase, setPhase] = useState<WarpPhase>('confirm');
-  const [totalClicks, setTotalClicks] = useState(0);
+  // A game restored mid-trip opens this screen already traveling.
+  const [phase, setPhase] = useState<WarpPhase>(() =>
+    useGameStore.getState().inTransit ? 'traveling' : 'confirm',
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const travelingRef = useRef(false);
+  // Jonathan Wild refuses to fly without a beam laser: options to retry with.
+  const [wildPrompt, setWildPrompt] = useState<{ viaSingularity?: boolean } | null>(null);
+  const [singularityPrompt, setSingularityPrompt] = useState(false);
   const tickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const curSystemIdx = gameState ? gameState.mercenaries[0].curSystem : 0;
@@ -68,6 +76,81 @@ export default function WarpScreen({ navigation }: Props) {
     : false;
   const fuelCost = isWormhole ? 0 : distance;
 
+  // No going back once the ship has left (and no swipe-back mid-trip).
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerBackVisible: phase === 'confirm',
+      gestureEnabled: phase === 'confirm',
+      title: phase === 'confirm' ? 'Warp' : phase === 'traveling' ? 'In Transit' : 'Arrived',
+    });
+  }, [navigation, phase]);
+
+  // Travel loop: runs only while this screen is focused, so it pauses while
+  // an encounter is on screen and resumes when the player returns.
+  useEffect(() => {
+    if (phase !== 'traveling' || !isFocused || encounterState) return;
+
+    let cancelled = false;
+    const tick = () => {
+      if (cancelled) return;
+      const store = useGameStore.getState();
+      if (store.encounterState) return;
+
+      if (store.travelClicks <= 0) {
+        const outcome = store.handleArrival();
+        if (outcome === 'encounter') {
+          navigation.navigate('Encounter');
+        } else if (outcome === 'destroyed') {
+          store.endGame(EndGameStatus.KILLED);
+          navigation.reset({ index: 0, routes: [{ name: 'EndGame' }] });
+        } else {
+          setPhase('arrived');
+        }
+        return;
+      }
+
+      if (store.processClick()) {
+        navigation.navigate('Encounter');
+        return;
+      }
+      tickTimerRef.current = setTimeout(tick, 80);
+    };
+
+    tickTimerRef.current = setTimeout(tick, 200);
+    return () => {
+      cancelled = true;
+      if (tickTimerRef.current) clearTimeout(tickTimerRef.current);
+    };
+  }, [phase, isFocused, encounterState, navigation]);
+
+  // Start travel
+  const startWarp = (options: { viaSingularity?: boolean; leaveWild?: boolean } = {}) => {
+    clearMessages();
+    const result = doWarp(options);
+    if (result === 'wildWontGo') {
+      setWildPrompt(options);
+      return;
+    }
+    if (result === 'error') {
+      const storeMessages = useGameStore.getState().messages;
+      setErrorMessage(
+        storeMessages.length > 0
+          ? storeMessages[storeMessages.length - 1]
+          : 'Cannot warp to this destination.',
+      );
+      clearMessages();
+      return;
+    }
+    setPhase('traveling');
+  };
+  const handleStartWarp = () => startWarp();
+  const handleSingularity = () => setSingularityPrompt(true);
+
+  const handleArrivalDone = () => {
+    clearMessages();
+    navigation.popTo('Main');
+  };
+
   // Warnings
   const warnings: string[] = [];
   if (gameState && gameState.debt > DEBTTOOLARGE) {
@@ -83,80 +166,6 @@ export default function WarpScreen({ navigation }: Props) {
   const canWarp = gameState
     ? (isWormhole || fuelCost <= fuel) && gameState.debt <= DEBTTOOLARGE
     : false;
-
-  // Travel tick loop
-  const processTravelTick = useCallback(() => {
-    if (!travelingRef.current) return;
-
-    const currentClicks = useGameStore.getState().travelClicks;
-    if (currentClicks <= 0) {
-      // Arrived
-      travelingRef.current = false;
-      handleArrival();
-      setPhase('arrived');
-      return;
-    }
-
-    const hasEncounter = processClick();
-    if (hasEncounter) {
-      travelingRef.current = false;
-      navigation.navigate('Encounter');
-      return;
-    }
-
-    // Schedule next tick
-    tickTimerRef.current = setTimeout(processTravelTick, 80);
-  }, [processClick, handleArrival, navigation]);
-
-  // Start travel
-  const handleStartWarp = () => {
-    clearMessages();
-    const success = doWarp();
-    if (!success) {
-      const storeMessages = useGameStore.getState().messages;
-      if (storeMessages.length > 0) {
-        setErrorMessage(storeMessages[storeMessages.length - 1]);
-      } else {
-        setErrorMessage('Cannot warp to this destination.');
-      }
-      return;
-    }
-
-    const clicks = useGameStore.getState().travelClicks;
-    setTotalClicks(clicks);
-    setPhase('traveling');
-    travelingRef.current = true;
-    // Start the travel loop
-    tickTimerRef.current = setTimeout(processTravelTick, 100);
-  };
-
-  // Resume travel after encounter (when returning from Encounter screen)
-  useEffect(() => {
-    if (phase === 'traveling' && !travelingRef.current && !encounterState) {
-      const currentClicks = useGameStore.getState().travelClicks;
-      if (currentClicks > 0) {
-        travelingRef.current = true;
-        tickTimerRef.current = setTimeout(processTravelTick, 200);
-      } else {
-        handleArrival();
-        setPhase('arrived');
-      }
-    }
-  }, [phase, encounterState, processTravelTick, handleArrival]);
-
-  // Cleanup timer on unmount
-  useEffect(() => {
-    return () => {
-      travelingRef.current = false;
-      if (tickTimerRef.current) {
-        clearTimeout(tickTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleArrivalDone = () => {
-    navigation.navigate('Main');
-  };
 
   if (!gameState) {
     return (
@@ -233,6 +242,16 @@ export default function WarpScreen({ navigation }: Props) {
                 />
               </View>
             </View>
+            {gameState.canSuperWarp && warpSystemIdx !== curSystemIdx && (
+              <View style={styles.singularityButton}>
+                <RetroButton
+                  title="Use Singularity"
+                  onPress={handleSingularity}
+                  color={colors.purple}
+                  fullWidth
+                />
+              </View>
+            )}
           </>
         )}
 
@@ -251,8 +270,8 @@ export default function WarpScreen({ navigation }: Props) {
                 Travel Progress
               </RetroText>
               <ProgressBar
-                value={totalClicks - travelClicks}
-                max={totalClicks}
+                value={TRIP_CLICKS - Math.min(travelClicks, TRIP_CLICKS)}
+                max={TRIP_CLICKS}
                 color={colors.cyan}
                 height={10}
                 showLabel
@@ -297,6 +316,43 @@ export default function WarpScreen({ navigation }: Props) {
         )}
       </View>
 
+      <AlertModal
+        visible={wildPrompt != null}
+        title="Jonathan Wild"
+        message="Jonathan Wild isn't willing to go with you if you are not armed with at least a beam laser. Do you want to leave him behind?"
+        onClose={() => setWildPrompt(null)}
+        buttons={[
+          { text: 'Stay', onPress: () => setWildPrompt(null), color: colors.textSecondary },
+          {
+            text: 'Say goodbye',
+            onPress: () => {
+              const opts = wildPrompt ?? {};
+              setWildPrompt(null);
+              startWarp({ ...opts, leaveWild: true });
+            },
+            color: colors.red,
+          },
+        ]}
+      />
+
+      <AlertModal
+        visible={singularityPrompt}
+        title="Portable Singularity"
+        message={`Use the Portable Singularity to jump straight to ${destName}? It can only be used once.`}
+        onClose={() => setSingularityPrompt(false)}
+        buttons={[
+          { text: 'No', onPress: () => setSingularityPrompt(false), color: colors.textSecondary },
+          {
+            text: 'Jump',
+            onPress: () => {
+              setSingularityPrompt(false);
+              startWarp({ viaSingularity: true });
+            },
+            color: colors.purple,
+          },
+        ]}
+      />
+
       {/* Error modal */}
       <AlertModal
         visible={errorMessage != null}
@@ -325,6 +381,9 @@ const styles = StyleSheet.create({
   },
   buttonWrapper: {
     flex: 1,
+  },
+  singularityButton: {
+    marginTop: spacing.md,
   },
   travelingContainer: {
     paddingTop: spacing.xxl,

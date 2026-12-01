@@ -3,7 +3,7 @@
 // Shows final score, stats, and options for a new game
 // =============================================================================
 
-import React, { useMemo } from 'react';
+import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/AppNavigator';
@@ -11,7 +11,7 @@ import { useGameStore } from '../store/game-store';
 import { colors, spacing } from '../theme';
 import { difficultyNames } from '../engine/data';
 import { EndGameStatus } from '../engine/types';
-import { getScore, formatScore } from '../engine/systems/scoring';
+import { formatScore } from '../engine/systems/scoring';
 
 import ScreenContainer from '../components/layout/ScreenContainer';
 import RetroText from '../components/common/RetroText';
@@ -24,7 +24,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'EndGame'>;
 const STATUS_LABELS: Record<number, string> = {
   [EndGameStatus.KILLED]: 'Killed in Action',
   [EndGameStatus.RETIRED]: 'Retired',
-  [EndGameStatus.MOON]: 'Bought a Moon!',
+  [EndGameStatus.MOON]: 'Retired to Your Moon!',
 };
 
 const STATUS_COLORS: Record<number, string> = {
@@ -33,39 +33,39 @@ const STATUS_COLORS: Record<number, string> = {
   [EndGameStatus.MOON]: colors.green,
 };
 
-export default function EndGameScreen({ route, navigation }: Props) {
-  const gameState = useGameStore((s) => s.gameState);
-  const clearGame = useGameStore((s) => s.clearGame);
-  const getCurrentWorth = useGameStore((s) => s.getCurrentWorth);
+export default function EndGameScreen({ navigation }: Props) {
+  // The store already recorded the high score and cleared the saved game;
+  // this screen only shows the summary.
+  const summary = useGameStore((s) => s.lastEndGame);
 
-  const status = route.params.status;
+  const status = summary?.status ?? EndGameStatus.KILLED;
   const statusLabel = STATUS_LABELS[status] ?? 'Game Over';
   const statusColor = STATUS_COLORS[status] ?? colors.textPrimary;
 
-  const scoreData = useMemo(() => {
-    if (!gameState) return null;
+  const scoreData = summary
+    ? {
+        formatted: formatScore(summary.score),
+        days: summary.days,
+        worth: summary.worth,
+        difficulty: summary.difficulty,
+        name: summary.name,
+        kills: summary.policeKills + summary.traderKills + summary.pirateKills,
+        pirateKills: summary.pirateKills,
+        traderKills: summary.traderKills,
+        policeKills: summary.policeKills,
+        rank: summary.highScoreRank,
+      }
+    : null;
 
-    const worth = getCurrentWorth();
-    const score = getScore(status, gameState.days, worth, gameState.difficulty);
-    const formatted = formatScore(score);
+  const handleNewGame = () => {
+    navigation.reset({
+      index: 1,
+      routes: [{ name: 'Title' }, { name: 'NewGame' }],
+    });
+  };
 
-    return {
-      score,
-      formatted,
-      days: gameState.days,
-      worth,
-      difficulty: gameState.difficulty,
-      name: gameState.commanderName,
-      kills: gameState.policeKills + gameState.traderKills + gameState.pirateKills,
-      pirateKills: gameState.pirateKills,
-      traderKills: gameState.traderKills,
-      policeKills: gameState.policeKills,
-    };
-  }, [gameState, status, getCurrentWorth]);
-
-  const handleNewGame = async () => {
-    await clearGame();
-    navigation.navigate('NewGame');
+  const handleTitle = () => {
+    navigation.reset({ index: 0, routes: [{ name: 'Title' }] });
   };
 
   const handleHighScores = () => {
@@ -96,6 +96,11 @@ export default function EndGameScreen({ route, navigation }: Props) {
             <RetroText size="title" color={statusColor} bold center>
               {scoreData.formatted}
             </RetroText>
+            {scoreData.rank >= 0 && (
+              <RetroText size="sm" color={colors.gold} center style={styles.scoreLabel}>
+                New high score! Rank #{scoreData.rank + 1}
+              </RetroText>
+            )}
           </NeonBorder>
         )}
 
@@ -162,6 +167,13 @@ export default function EndGameScreen({ route, navigation }: Props) {
             title="High Scores"
             onPress={handleHighScores}
             color={colors.gold}
+            fullWidth
+          />
+          <View style={styles.buttonSpacer} />
+          <RetroButton
+            title="Title Screen"
+            onPress={handleTitle}
+            color={colors.textSecondary}
             fullWidth
           />
         </View>

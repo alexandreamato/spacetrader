@@ -50,6 +50,7 @@ export default function GalacticChartScreen() {
   const ship = gameState?.ship;
   const fuel = ship ? getFuel(ship) : 0;
   const trackedSystem = gameState?.trackedSystem ?? -1;
+  const canSuperWarp = gameState?.canSuperWarp ?? false;
 
   // Scale factors
   const scaleX = (CHART_WIDTH - PADDING * 2) / GALAXYWIDTH;
@@ -75,7 +76,9 @@ export default function GalacticChartScreen() {
       });
     }
     return lines;
-  }, [gameState]);
+    // toScreenX/Y depend on the chart size, which changes with the window.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameState, CHART_WIDTH, CHART_HEIGHT]);
 
   const handleSystemTap = (systemIndex: number) => {
     setSelectedSystem(systemIndex);
@@ -277,14 +280,15 @@ export default function GalacticChartScreen() {
               )}
             </View>
             <View style={styles.warpButtonContainer}>
+              {/* The Portable Singularity can jump anywhere (once). */}
               <RetroButton
-                title="Warp"
+                title={!selectedInRange && canSuperWarp ? 'Singularity Jump' : 'Warp'}
                 onPress={handleWarp}
-                color={selectedInRange ? colors.green : colors.textDim}
-                disabled={!selectedInRange}
+                color={selectedInRange ? colors.green : canSuperWarp ? colors.purple : colors.textDim}
+                disabled={(!selectedInRange && !canSuperWarp) || selectedSystem === curSystemIdx}
                 fullWidth
               />
-              {!selectedInRange && (
+              {!selectedInRange && !canSuperWarp && (
                 <RetroText size="xs" color={colors.red} center style={styles.outOfRangeText}>
                   Out of fuel range
                 </RetroText>

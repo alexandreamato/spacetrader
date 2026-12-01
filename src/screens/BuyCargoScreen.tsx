@@ -3,7 +3,7 @@
 // Trading screen with Buy/Sell toggle tabs
 // =============================================================================
 
-import React, { useCallback, useState } from 'react';
+import React, { useState } from 'react';
 import {
   FlatList,
   Platform,
@@ -51,6 +51,7 @@ export default function BuyCargoScreen() {
   const [qtyModalVisible, setQtyModalVisible] = useState(false);
   const [selectedItem, setSelectedItem] = useState<number | null>(null);
   const [selectedQty, setSelectedQty] = useState(1);
+  const [qtyMode, setQtyMode] = useState<TabMode>('buy');
   const [alertVisible, setAlertVisible] = useState(false);
   const [alertMessage, setAlertMessage] = useState('');
 
@@ -75,7 +76,10 @@ export default function BuyCargoScreen() {
   );
   const usedBays = filledCargoBays(ship);
   const freeBays = totalBays - usedBays;
+  // Bays the player asked to keep empty (Options: "leave empty").
+  const buyableBays = Math.max(0, freeBays - gameState.leaveEmpty);
   const showPriceDiff = gameState.priceDifferences;
+  const spendable = useGameStore.getState().getSpendable();
 
   // Build trade item rows
   const tradeRows: TradeItemRow[] = [];
@@ -100,8 +104,12 @@ export default function BuyCargoScreen() {
       setAlertVisible(true);
       return;
     }
-    if (freeBays <= 0) {
-      setAlertMessage('Your cargo bays are full.');
+    if (buyableBays <= 0) {
+      setAlertMessage(
+        freeBays > 0
+          ? `You asked to keep ${gameState.leaveEmpty} cargo bays empty.`
+          : 'Your cargo bays are full.',
+      );
       setAlertVisible(true);
       return;
     }
@@ -110,54 +118,90 @@ export default function BuyCargoScreen() {
       setAlertVisible(true);
       return;
     }
-    if (gameState.credits < item.buyPrice) {
-      setAlertMessage('You do not have enough credits.');
+    if (spendable < item.buyPrice) {
+      setAlertMessage(
+        gameState.credits >= item.buyPrice
+          ? 'The rest of your money is reserved for wages and insurance.'
+          : 'You do not have enough credits.',
+      );
       setAlertVisible(true);
       return;
     }
     buyCargoAction(itemIndex, 1);
   };
 
-  const handleBuyLongPress = (itemIndex: number) => {
+  const maxBuyableFor = (itemIndex: number): number => {
     const item = tradeRows[itemIndex];
-    if (item.buyPrice === 0 || item.systemQty <= 0) return;
-    const maxBuyable = Math.min(
-      item.systemQty,
-      freeBays,
-      item.buyPrice > 0 ? Math.floor(gameState.credits / item.buyPrice) : 0,
+    if (item.buyPrice <= 0) return 0;
+    return Math.max(
+      0,
+      Math.min(
+        item.systemQty,
+        buyableBays,
+        Math.floor(spendable / item.buyPrice),
+      ),
     );
-    if (maxBuyable <= 0) return;
-    setSelectedItem(itemIndex);
-    setSelectedQty(1);
-    setQtyModalVisible(true);
   };
 
-  const handleConfirmBuy = () => {
-    if (selectedItem !== null && selectedQty > 0) {
-      buyCargoAction(selectedItem, selectedQty);
+  const handleBuyLongPress = (itemIndex: number) => {
+    if (maxBuyableFor(itemIndex) <= 0) {
+      handleBuyOne(itemIndex); // shows why it can't be bought
+      return;
     }
-    setQtyModalVisible(false);
-    setSelectedItem(null);
+    setSelectedItem(itemIndex);
+    setSelectedQty(maxBuyableFor(itemIndex));
+    setQtyMode('buy');
+    setQtyModalVisible(true);
   };
 
   const handleSellOne = (itemIndex: number) => {
     const item = tradeRows[itemIndex];
     if (item.cargoQty <= 0) return;
+    if (item.sellPrice <= 0) {
+      setAlertMessage(`Nobody buys ${item.name} here.`);
+      setAlertVisible(true);
+      return;
+    }
     sellCargoAction(itemIndex, 1, CargoSellOperation.SELL_CARGO);
   };
 
-  const getMaxBuyable = (): number => {
-    if (selectedItem === null) return 0;
-    const item = tradeRows[selectedItem];
-    return Math.min(
-      item.systemQty,
-      freeBays,
-      item.buyPrice > 0 ? Math.floor(gameState.credits / item.buyPrice) : 0,
-    );
+  const handleSellLongPress = (itemIndex: number) => {
+    const item = tradeRows[itemIndex];
+    if (item.cargoQty <= 0 || item.sellPrice <= 0) {
+      handleSellOne(itemIndex);
+      return;
+    }
+    setSelectedItem(itemIndex);
+    setSelectedQty(item.cargoQty);
+    setQtyMode('sell');
+    setQtyModalVisible(true);
   };
 
-  const renderBuyItem = useCallback(
-    ({ item }: { item: TradeItemRow }) => {
+  const closeQtyModal = () => {
+    setQtyModalVisible(false);
+    setSelectedItem(null);
+  };
+
+  const modalMax =
+    selectedItem === null
+      ? 0
+      : qtyMode === 'buy'
+        ? maxBuyableFor(selectedItem)
+        : tradeRows[selectedItem].cargoQty;
+  const modalQty = Math.min(selectedQty, modalMax);
+
+  const handleConfirmQty = () => {
+    if (selectedItem !== null && modalQty > 0) {
+      if (qtyMode === 'buy') {
+        buyCargoAction(selectedItem, modalQty);
+      } else {
+        sellCargoAction(selectedItem, modalQty, CargoSellOperation.SELL_CARGO);
+      }
+    }
+    closeQtyModal();
+  };
+
+  const renderBuyItem = ({ item }: { item: TradeItemRow }) => {
       const available = item.buyPrice > 0 && item.systemQty > 0;
       const priceText = item.buyPrice > 0 ? formatCredits(item.buyPrice) : '-';
 
@@ -215,12 +259,9 @@ export default function BuyCargoScreen() {
           </View>
         </TouchableOpacity>
       );
-    },
-    [gameState, freeBays, showPriceDiff],
-  );
+  };
 
-  const renderSellItem = useCallback(
-    ({ item }: { item: TradeItemRow }) => {
+  const renderSellItem = ({ item }: { item: TradeItemRow }) => {
       const sellAvailable = item.sellPrice > 0;
       const priceText = sellAvailable ? formatCredits(item.sellPrice) : '-';
 
@@ -241,6 +282,7 @@ export default function BuyCargoScreen() {
         <TouchableOpacity
           style={styles.itemRow}
           onPress={() => handleSellOne(item.index)}
+          onLongPress={() => handleSellLongPress(item.index)}
           activeOpacity={0.7}
         >
           <View style={styles.itemNameCol}>
@@ -264,9 +306,7 @@ export default function BuyCargoScreen() {
           </View>
         </TouchableOpacity>
       );
-    },
-    [gameState, showPriceDiff],
-  );
+  };
 
   return (
     <ScreenContainer>
@@ -378,32 +418,69 @@ export default function BuyCargoScreen() {
         </View>
       </View>
 
+      {/* Hint + dump/jettison */}
+      <View style={styles.hintRow}>
+        <RetroText size="xs" color={colors.textDim} style={styles.hintText}>
+          Tap: 1 unit · Hold: choose amount
+        </RetroText>
+        {mode === 'sell' && sellRows.length > 0 && (
+          <RetroButton
+            title="Dump..."
+            onPress={() => navigation.navigate('SellCargo')}
+            color={colors.orange}
+            small
+          />
+        )}
+      </View>
+
       {/* Quantity Selector Modal */}
       {qtyModalVisible && selectedItem !== null && (
         <AlertModal
           visible={qtyModalVisible}
-          title={`Buy ${tradeRows[selectedItem].name}`}
-          message={`Price: ${formatCredits(tradeRows[selectedItem].buyPrice)} each`}
+          title={`${qtyMode === 'buy' ? 'Buy' : 'Sell'} ${tradeRows[selectedItem].name}`}
+          message={`Price: ${formatCredits(
+            qtyMode === 'buy'
+              ? tradeRows[selectedItem].buyPrice
+              : tradeRows[selectedItem].sellPrice,
+          )} each`}
           buttons={[
             {
               text: 'Cancel',
-              onPress: () => {
-                setQtyModalVisible(false);
-                setSelectedItem(null);
-              },
+              onPress: closeQtyModal,
               color: colors.textSecondary,
             },
             {
-              text: `Buy ${selectedQty}`,
-              onPress: handleConfirmBuy,
-              color: colors.cyan,
+              text: `${qtyMode === 'buy' ? 'Buy' : 'Sell'} ${modalQty}`,
+              onPress: handleConfirmQty,
+              color: qtyMode === 'buy' ? colors.cyan : colors.green,
             },
           ]}
-          onClose={() => {
-            setQtyModalVisible(false);
-            setSelectedItem(null);
-          }}
-        />
+          onClose={closeQtyModal}
+        >
+          <View style={styles.qtyRow}>
+            <QuantitySelector
+              value={modalQty}
+              min={1}
+              max={modalMax}
+              onChange={setSelectedQty}
+            />
+            <RetroButton
+              title="Max"
+              onPress={() => setSelectedQty(modalMax)}
+              color={colors.cyan}
+              small
+              disabled={modalQty >= modalMax}
+            />
+          </View>
+          <RetroText size="sm" color={colors.textSecondary} center>
+            Total: {formatCredits(
+              modalQty *
+                (qtyMode === 'buy'
+                  ? tradeRows[selectedItem].buyPrice
+                  : tradeRows[selectedItem].sellPrice),
+            )}
+          </RetroText>
+        </AlertModal>
       )}
 
       {/* Alert Modal */}
@@ -471,6 +548,22 @@ const styles = StyleSheet.create({
   },
   emptyContainer: {
     paddingVertical: spacing.xxl,
+  },
+  hintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.xs,
+    gap: spacing.sm,
+  },
+  hintText: {
+    flexShrink: 1,
+  },
+  qtyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
   },
   bottomBar: {
     backgroundColor: colors.panel,

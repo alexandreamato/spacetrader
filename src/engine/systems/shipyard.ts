@@ -25,6 +25,7 @@ import {
   MAXSHIELD,
   MAXGADGET,
   MAXTRADEITEM,
+  MAXCREW,
 } from '../data';
 
 import {
@@ -100,9 +101,13 @@ export function getShipPrice(
  *   + equipment sell prices
  *   + cargo buying prices
  *
+ * NOTE: the trade-in value uses the undiscounted list price of the current
+ * ship; the trader skill discount applies only to the ship being bought
+ * (BASESHIPPRICE). The traderSkill parameter is kept for API compatibility.
+ *
  * @param ship          Player's ship
  * @param mercenaries   Full mercenary array (unused in price calc, kept for API)
- * @param traderSkill   Effective trader skill value
+ * @param traderSkill   Unused (kept for API compatibility)
  * @param scarabStatus  Scarab quest status (for hull strength bonus)
  * @param buyingPrice   Original purchase prices for cargo in each slot
  * @returns             Total trade-in value in credits
@@ -116,11 +121,9 @@ export function getShipTradeInValue(
 ): number {
   const st = shipTypes[ship.type];
 
-  // Base ship price with trader discount, then 3/4 for trade-in
-  // (1/4 if tribbles aboard)
-  const basePrice = Math.floor(st.price * (100 - traderSkill) / 100);
+  // Trade-in value is 3/4 of the list price (1/4 if tribbles aboard)
   const hasTribbles = ship.tribbles > 0;
-  let price = Math.floor(basePrice * (hasTribbles ? 1 : 3) / 4);
+  let price = Math.floor((st.price * (hasTribbles ? 1 : 3)) / 4);
 
   // Subtract cost to repair hull damage
   const maxHull = getHullStrength(ship, scarabStatus);
@@ -149,28 +152,76 @@ export function getShipTradeInValue(
 
   // Add original purchase price of cargo on board
   for (let i = 0; i < MAXTRADEITEM; i++) {
-    price += buyingPrice[i];
+    price += buyingPrice[i] ?? 0;
   }
 
   return price;
 }
 
 /**
+ * Net price to pay for a ship type (new ship price minus trade-in), as in
+ * BuyShipEvent.c DetermineShipPrices: 0 means "not sold"; a computed net
+ * price of exactly 0 becomes 1 so that it is not mistaken for "not sold".
+ * May be negative (you receive money).
+ */
+export function getNetShipPrice(
+  shipType: number,
+  curSystem: number,
+  solarSystems: SolarSystem[],
+  traderSkill: number,
+  tradeInValue: number,
+): number {
+  const basePrice = getShipPrice(shipType, curSystem, solarSystems, traderSkill);
+  if (basePrice <= 0) return 0;
+  const net = basePrice - tradeInValue;
+  return net === 0 ? 1 : net;
+}
+
+/** Extra cost of transferring unique equipment to a new ship (BuyShipEvent.c). */
+export const LIGHTNING_SHIELD_TRANSFER_COST = 30000;
+export const FUEL_COMPACTOR_TRANSFER_COST = 20000;
+export const MORGAN_LASER_TRANSFER_COST = 33333;
+
+/**
+ * Optional extra state for ship purchases. All fields are optional so
+ * existing callers keep working; pass them to get the full original checks.
+ */
+export interface BuyShipOptions {
+  /** Money available to spend (Traveler.c ToSpend). Defaults to credits. */
+  toSpend?: number;
+  /** Ambassador Jarek on board (1) needs CrewQuarters >= 2. */
+  jarekStatus?: number;
+  /** Jonathan Wild on board (1) needs CrewQuarters >= 2. */
+  wildStatus?: number;
+  /** Ship can't be sold with the unstable reactor on board (1..20). */
+  reactorStatus?: number;
+  /** Player chose to transfer the Lightning Shield (+30000 cr.). */
+  transferLightningShield?: boolean;
+  /** Player chose to transfer the Fuel Compactor (+20000 cr.). */
+  transferFuelCompactor?: boolean;
+  /** Player chose to transfer Morgan's Laser (+33333 cr.). */
+  transferMorganLaser?: boolean;
+}
+
+/** Number of occupied crew slots (commander included), as in BuyShipEvent.c. */
+function countCrew(ship: Ship): number {
+  let j = 0;
+  for (let i = 0; i < MAXCREW; i++) {
+    if (ship.crew[i] >= 0) j++;
+  }
+  return j;
+}
+
+/**
  * Check if the player can buy a specific ship type.
  *
- * Requirements:
- * - The ship type must be available at the current system's tech level
- * - The net price (ship price - trade-in) must be affordable
+ * Requirements (BuyShipEvent.c):
+ * - The ship type must be sold here and differ from the current type
  * - If the net price is positive, the player must have no debt
- *
- * @param shipType       Ship type index
- * @param curSystem      Index of the current system
- * @param solarSystems   Array of all solar systems
- * @param credits        Player's current credits
- * @param debt           Player's current debt
- * @param traderSkill    Effective trader skill value
- * @param tradeInValue   The trade-in value of the current ship
- * @returns              True if the player can buy this ship
+ * - The net price must be affordable (ToSpend)
+ * - Passengers (Jarek, Wild) need at least 2 crew quarters
+ * - The unstable reactor prevents selling the ship
+ * - Current crew must fit in the new ship's quarters
  */
 export function canBuyShip(
   shipType: number,
@@ -180,17 +231,27 @@ export function canBuyShip(
   debt: number,
   traderSkill: number,
   tradeInValue: number,
+  ship?: Ship,
+  options: BuyShipOptions = {},
 ): boolean {
-  const basePrice = getShipPrice(shipType, curSystem, solarSystems, traderSkill);
-  if (basePrice <= 0) return false;
+  if (shipType < 0 || shipType >= MAXSHIPTYPE) return false;
+  if (ship && ship.type === shipType) return false;
 
-  const netPrice = basePrice - tradeInValue;
+  const netPrice = getNetShipPrice(shipType, curSystem, solarSystems, traderSkill, tradeInValue);
+  if (netPrice === 0) return false;
 
-  // If you need to pay more than you have, can't buy
-  if (netPrice > credits) return false;
-
-  // If net price is positive (upgrade), must have no debt
   if (netPrice > 0 && debt > 0) return false;
+
+  const available = options.toSpend ?? credits;
+  if (netPrice > available) return false;
+
+  const st = shipTypes[shipType];
+  if ((options.jarekStatus === 1 || options.wildStatus === 1) && st.crewQuarters < 2) return false;
+
+  const reactor = options.reactorStatus ?? 0;
+  if (reactor > 0 && reactor < 21) return false;
+
+  if (ship && countCrew(ship) > st.crewQuarters) return false;
 
   return true;
 }
@@ -198,24 +259,15 @@ export function canBuyShip(
 /**
  * Buy a new ship, trading in the old one.
  *
- * Creates a new empty ship of the given type. The commander remains as
- * crew[0]. Special quest equipment (Lightning Shield, Fuel Compactor,
- * Morgan's Laser) is NOT automatically transferred -- that logic should
- * be handled by the UI layer which prompts the user.
+ * From original BuyShipEvent.c: CreateShip + BuyShip. The crew (commander
+ * and mercenaries) moves to the new ship; equipment, cargo and tribbles are
+ * lost (their value is part of the trade-in). Unique equipment (Lightning
+ * Shield, Fuel Compactor, Morgan's Laser) is transferred to slot 0 only if
+ * requested via options, the new ship has a slot for it, and the player can
+ * afford the transfer fee. Escape pod and insurance are kept.
  *
- * From original BuyShipEvent.c: CreateShip + BuyShip
- *
- * @param shipType       Type index of the new ship
- * @param ship           Current player ship (for reference)
- * @param credits        Current credits
- * @param debt           Current debt
- * @param curSystem      Index of the current system
- * @param solarSystems   Array of all solar systems
- * @param mercenaries    Full mercenary array (for API consistency)
- * @param traderSkill    Effective trader skill value
- * @param tradeInValue   The trade-in value of the current ship
- * @param scarabStatus   Scarab quest status
- * @returns              New ship, updated credits, updated scarabStatus, and cleared buyingPrice
+ * @returns New ship, updated credits, updated scarabStatus, and cleared
+ *          buyingPrice; or null if the purchase is not allowed.
  */
 export function buyShip(
   shipType: number,
@@ -228,30 +280,73 @@ export function buyShip(
   traderSkill: number,
   tradeInValue: number,
   scarabStatus: number,
+  options: BuyShipOptions = {},
 ): {
   ship: Ship;
   credits: number;
   buyingPrice: number[];
   scarabStatus: number;
 } | null {
-  if (shipType < 0 || shipType >= MAXSHIPTYPE) return null;
+  if (
+    !canBuyShip(
+      shipType, curSystem, solarSystems, credits, debt,
+      traderSkill, tradeInValue, ship, options,
+    )
+  ) {
+    return null;
+  }
 
-  const basePrice = getShipPrice(shipType, curSystem, solarSystems, traderSkill);
-  if (basePrice <= 0) return null;
+  const netPrice = getNetShipPrice(shipType, curSystem, solarSystems, traderSkill, tradeInValue);
+  const available = options.toSpend ?? credits;
+  const st = shipTypes[shipType];
 
-  const netPrice = basePrice - tradeInValue;
+  // Unique equipment transfers (BuyShipEvent.c): each one is only offered
+  // if the new ship has a slot of that kind and the running total is
+  // still affordable.
+  let extra = 0;
+  let addLightning = false;
+  let addCompactor = false;
+  let addMorganLaser = false;
+  if (
+    options.transferLightningShield &&
+    hasShield(ship, ShieldType.LIGHTNING_SHIELD) &&
+    st.shieldSlots > 0 &&
+    netPrice + extra <= available
+  ) {
+    addLightning = true;
+    extra += LIGHTNING_SHIELD_TRANSFER_COST;
+  }
+  if (
+    options.transferFuelCompactor &&
+    hasGadget(ship, GadgetType.FUEL_COMPACTOR) &&
+    st.gadgetSlots > 0 &&
+    netPrice + extra <= available
+  ) {
+    addCompactor = true;
+    extra += FUEL_COMPACTOR_TRANSFER_COST;
+  }
+  if (
+    options.transferMorganLaser &&
+    hasWeapon(ship, WeaponType.MORGAN_LASER, true) &&
+    st.weaponSlots > 0 &&
+    netPrice + extra <= available
+  ) {
+    addMorganLaser = true;
+    extra += MORGAN_LASER_TRANSFER_COST;
+  }
 
-  // Can't afford
-  if (netPrice > credits) return null;
-  // If upgrade, must have no debt
-  if (netPrice > 0 && debt > 0) return null;
-
-  // Create new ship
+  // Create new ship; crew carries over (C CreateShip leaves Ship.Crew alone)
   const newShip = createShip(shipType);
-  newShip.crew[0] = 0; // Commander is always crew[0]
+  newShip.crew = [...ship.crew];
+  if (newShip.crew[0] < 0) newShip.crew[0] = 0;
 
-  // Pay the net price
-  const newCredits = credits - netPrice;
+  if (addCompactor) newShip.gadget[0] = GadgetType.FUEL_COMPACTOR;
+  if (addLightning) newShip.shield[0] = ShieldType.LIGHTNING_SHIELD;
+  if (addMorganLaser) newShip.weapon[0] = WeaponType.MORGAN_LASER;
+  newShip.tribbles = 0;
+
+  // Pay the net price plus transfer fees
+  const newCredits = credits - netPrice - extra;
 
   // If you had the Scarab hull upgrade and buy a new ship, you lose it
   const newScarabStatus = scarabStatus === 3 ? 0 : scarabStatus;
@@ -339,6 +434,8 @@ export function getEquipmentPrice(
  * @param equipType      Index within the category's data array
  * @param price          Purchase price (from getEquipmentPrice)
  * @param credits        Current player credits
+ * @param debt           Current debt (purchase refused if > 0, as in BuyItem)
+ * @param toSpend        Money available to spend (ToSpend); defaults to credits
  * @returns              Updated ship and credits, or null if purchase fails
  */
 export function buyEquipment(
@@ -347,9 +444,13 @@ export function buyEquipment(
   equipType: number,
   price: number,
   credits: number,
+  debt: number = 0,
+  toSpend?: number,
 ): { ship: Ship; credits: number } | null {
-  if (price <= 0) return null;
-  if (price > credits) return null;
+  if (!(price > 0)) return null;
+  // Cargo.c BuyItem: no equipment purchases while in debt
+  if (debt > 0) return null;
+  if (price > (toSpend ?? credits)) return null;
 
   // Deep clone ship
   const newShip: Ship = {
@@ -565,7 +666,7 @@ export function buyFuel(
   const parsecs = Math.floor(spendAmount / st.costOfFuel);
   const actualCost = parsecs * st.costOfFuel;
 
-  if (parsecs <= 0) {
+  if (!(parsecs > 0)) {
     return { ship: { ...ship }, credits };
   }
 
@@ -611,7 +712,7 @@ export function buyRepairs(
   const hullPoints = Math.floor(spendAmount / st.repairCosts);
   const actualCost = hullPoints * st.repairCosts;
 
-  if (hullPoints <= 0) {
+  if (!(hullPoints > 0)) {
     return { ship: { ...ship }, credits };
   }
 
@@ -651,9 +752,13 @@ export function getEscapePodPrice(): number {
 export function buyEscapePod(
   credits: number,
   escapePod: boolean,
+  systemTechLevel?: number,
+  toSpend?: number,
 ): { credits: number; escapePod: boolean } | null {
   if (escapePod) return null; // Already have one
-  if (credits < ESCAPE_POD_PRICE) return null;
+  // Shipyard.c: only sold where ships are sold (Flea min tech level)
+  if (systemTechLevel !== undefined && systemTechLevel < shipTypes[0].minTechLevel) return null;
+  if ((toSpend ?? credits) < ESCAPE_POD_PRICE) return null;
 
   return {
     credits: credits - ESCAPE_POD_PRICE,
@@ -686,5 +791,7 @@ export function mercenaryHirePrice(mercenary: CrewMember): number {
  * From original BuyShipEvent.c: CreateFlea
  */
 export function createFlea(): Ship {
-  return createShip(ShipTypeId.FLEA);
+  const ship = createShip(ShipTypeId.FLEA);
+  ship.crew[0] = 0; // commander stays aboard; mercenaries are dropped
+  return ship;
 }

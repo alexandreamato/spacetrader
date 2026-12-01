@@ -3,11 +3,49 @@
 // Modal dialog for confirmations and messages
 // =============================================================================
 
-import React from 'react';
-import { Modal, StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Modal, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { colors } from '../../theme';
 import RetroButton from './RetroButton';
 import RetroText from './RetroText';
+
+// iOS can't present a modal while another one is still animating away: the
+// second one silently never appears, which can leave a screen with no way
+// forward (e.g. a confirmation followed by a result dialog). Modals that open
+// right after another one closed wait for the dismissal to finish.
+const DISMISS_ANIMATION_MS = 400;
+let lastModalHiddenAt = 0;
+
+/** Returns the `visible` value to pass to a <Modal>, serialized as above. */
+export function useModalVisibility(visible: boolean): boolean {
+  const [shown, setShown] = useState(false);
+  const shownRef = useRef(false);
+
+  useEffect(() => {
+    if (!visible) {
+      if (shownRef.current) lastModalHiddenAt = Date.now();
+      shownRef.current = false;
+      setShown(false);
+      return;
+    }
+    // Defer one tick so a modal hidden in the same render is accounted for.
+    let timer = setTimeout(() => {
+      const wait = Math.max(0, lastModalHiddenAt + DISMISS_ANIMATION_MS - Date.now());
+      timer = setTimeout(() => {
+        shownRef.current = true;
+        setShown(true);
+      }, wait);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [visible]);
+
+  // A modal unmounted while showing is dismissed too.
+  useEffect(() => () => {
+    if (shownRef.current) lastModalHiddenAt = Date.now();
+  }, []);
+
+  return shown;
+}
 
 interface AlertButton {
   text: string;
@@ -21,6 +59,8 @@ interface Props {
   message: string;
   buttons?: AlertButton[];
   onClose?: () => void;
+  /** Extra content shown under the message (e.g. a quantity selector). */
+  children?: React.ReactNode;
 }
 
 export default function AlertModal({
@@ -29,7 +69,13 @@ export default function AlertModal({
   message,
   buttons,
   onClose,
+  children,
 }: Props) {
+  // Long messages (arrest, escape pod) scroll instead of pushing the
+  // buttons off small screens.
+  const { height } = useWindowDimensions();
+  const shown = useModalVisibility(visible);
+
   const resolvedButtons: AlertButton[] =
     buttons && buttons.length > 0
       ? buttons
@@ -42,7 +88,7 @@ export default function AlertModal({
 
   return (
     <Modal
-      visible={visible}
+      visible={shown}
       transparent
       animationType="fade"
       onRequestClose={onClose}
@@ -53,11 +99,18 @@ export default function AlertModal({
             {title}
           </RetroText>
 
-          <View style={styles.messageContainer}>
-            <RetroText size="md" color={colors.textPrimary} center>
-              {message}
-            </RetroText>
-          </View>
+          <ScrollView
+            style={[styles.messageContainer, { maxHeight: height * 0.55 }]}
+            contentContainerStyle={styles.messageContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {message.length > 0 && (
+              <RetroText size="md" color={colors.textPrimary} center>
+                {message}
+              </RetroText>
+            )}
+            {children}
+          </ScrollView>
 
           <View style={styles.buttonRow}>
             {resolvedButtons.map((btn, index) => (
@@ -97,6 +150,10 @@ const styles = StyleSheet.create({
   messageContainer: {
     marginTop: 12,
     marginBottom: 20,
+    flexGrow: 0,
+  },
+  messageContent: {
+    gap: 12,
   },
   buttonRow: {
     flexDirection: 'row',

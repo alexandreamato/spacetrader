@@ -3,7 +3,7 @@
 // In-game settings with toggle switches and cargo bay selector
 // =============================================================================
 
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 import { colors, spacing } from '../theme';
 import { useGameStore } from '../store/game-store';
@@ -11,6 +11,12 @@ import ScreenContainer from '../components/layout/ScreenContainer';
 import RetroText from '../components/common/RetroText';
 import NeonBorder from '../components/common/NeonBorder';
 import QuantitySelector from '../components/common/QuantitySelector';
+import RetroButton from '../components/common/RetroButton';
+import AlertModal from '../components/common/AlertModal';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation/AppNavigator';
+import { EndGameStatus } from '../engine/types';
 
 // ---------------------------------------------------------------------------
 // SettingToggle - inline component for a labeled toggle switch
@@ -51,24 +57,39 @@ function SettingToggle({ label, value, onToggle }: SettingToggleProps) {
 // ---------------------------------------------------------------------------
 
 export default function SettingsScreen() {
+  // Options without an implemented effect in this port (always-info,
+  // textual encounters, continuous/auto attack and flee) are
+  // not shown.
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const {
     gameState,
     toggleAutoFuel,
     toggleAutoRepair,
     toggleReserveMoney,
     togglePriceDifferences,
-    toggleAlwaysInfo,
     toggleAlwaysIgnorePolice,
     toggleAlwaysIgnoreTraders,
     toggleAlwaysIgnorePirates,
     toggleAlwaysIgnoreTradeInOrbit,
-    toggleTextualEncounters,
-    toggleContinuous,
-    toggleAttackFleeing,
-    toggleAutoAttack,
-    toggleAutoFlee,
     setLeaveEmpty,
+    endGame,
   } = useGameStore();
+  const [confirm, setConfirm] = useState<'retire' | 'new' | null>(null);
+
+  const handleConfirm = () => {
+    const what = confirm;
+    setConfirm(null);
+    if (what === 'retire') {
+      endGame(EndGameStatus.RETIRED);
+      navigation.reset({ index: 0, routes: [{ name: 'EndGame' }] });
+    } else if (what === 'new') {
+      // The current game stays saved until the new one is started.
+      navigation.reset({
+        index: 1,
+        routes: [{ name: 'Title' }, { name: 'NewGame' }],
+      });
+    }
+  };
 
   if (!gameState) {
     return (
@@ -108,7 +129,7 @@ export default function SettingsScreen() {
           />
           <View style={styles.separator} />
           <SettingToggle
-            label="Reserve money for expenses"
+            label="Reserve money for wages and insurance"
             value={gameState.reserveMoney}
             onToggle={toggleReserveMoney}
           />
@@ -128,18 +149,6 @@ export default function SettingsScreen() {
             label="Show price differences"
             value={gameState.priceDifferences}
             onToggle={togglePriceDifferences}
-          />
-          <View style={styles.separator} />
-          <SettingToggle
-            label="Always show system info"
-            value={gameState.alwaysInfo}
-            onToggle={toggleAlwaysInfo}
-          />
-          <View style={styles.separator} />
-          <SettingToggle
-            label="Show textual encounters"
-            value={gameState.textualEncounters}
-            onToggle={toggleTextualEncounters}
           />
         </NeonBorder>
 
@@ -178,41 +187,6 @@ export default function SettingsScreen() {
           />
         </NeonBorder>
 
-        {/* Section: Combat */}
-        <RetroText
-          size="xs"
-          color={colors.cyan}
-          bold
-          style={styles.sectionHeader}
-        >
-          COMBAT
-        </RetroText>
-        <NeonBorder color={colors.panelBorder} style={styles.settingsGroup}>
-          <SettingToggle
-            label="Continuous attack/flee"
-            value={gameState.continuous}
-            onToggle={toggleContinuous}
-          />
-          <View style={styles.separator} />
-          <SettingToggle
-            label="Attack fleeing ships"
-            value={gameState.attackFleeing}
-            onToggle={toggleAttackFleeing}
-          />
-          <View style={styles.separator} />
-          <SettingToggle
-            label="Auto-attack"
-            value={gameState.autoAttack}
-            onToggle={toggleAutoAttack}
-          />
-          <View style={styles.separator} />
-          <SettingToggle
-            label="Auto-flee"
-            value={gameState.autoFlee}
-            onToggle={toggleAutoFlee}
-          />
-        </NeonBorder>
-
         {/* Section: Cargo */}
         <RetroText
           size="xs"
@@ -239,6 +213,55 @@ export default function SettingsScreen() {
             />
           </View>
         </NeonBorder>
+
+        {/* Section: Game */}
+        <RetroText
+          size="xs"
+          color={colors.cyan}
+          bold
+          style={styles.sectionHeader}
+        >
+          GAME
+        </RetroText>
+        <View style={styles.gameButtons}>
+          <RetroButton
+            title="Retire"
+            onPress={() => setConfirm('retire')}
+            color={colors.gold}
+            fullWidth
+          />
+          <RetroButton
+            title="New Game"
+            onPress={() => setConfirm('new')}
+            color={colors.red}
+            fullWidth
+          />
+          <RetroButton
+            title="About & How to Play"
+            onPress={() => navigation.navigate('About')}
+            color={colors.textSecondary}
+            fullWidth
+          />
+        </View>
+
+        <AlertModal
+          visible={confirm != null}
+          title={confirm === 'retire' ? 'Retire' : 'New Game'}
+          message={
+            confirm === 'retire'
+              ? 'Are you sure you want to retire? This ends the game and records your score.'
+              : 'Starting a new game will erase your current commander. Are you sure?'
+          }
+          onClose={() => setConfirm(null)}
+          buttons={[
+            { text: 'Cancel', onPress: () => setConfirm(null), color: colors.textSecondary },
+            {
+              text: confirm === 'retire' ? 'Retire' : 'New Game',
+              onPress: handleConfirm,
+              color: colors.red,
+            },
+          ]}
+        />
 
         {/* Bottom spacing */}
         <View style={styles.bottomSpacer} />
@@ -288,6 +311,9 @@ const styles = StyleSheet.create({
   cargoLabel: {
     flex: 1,
     marginRight: spacing.md,
+  },
+  gameButtons: {
+    gap: spacing.md,
   },
   bottomSpacer: {
     height: spacing.xxl,

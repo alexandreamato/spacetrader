@@ -3,7 +3,7 @@
 // Dedicated sell screen with Sell, Dump, and Jettison options
 // =============================================================================
 
-import React, { useCallback, useState } from 'react';
+import React, { useState } from 'react';
 import {
   FlatList,
   Platform,
@@ -24,7 +24,7 @@ import QuantitySelector from '../components/common/QuantitySelector';
 
 import { useGameStore } from '../store/game-store';
 import { CargoSellOperation } from '../engine/types';
-import { tradeItems, MAXTRADEITEM } from '../engine/data';
+import { tradeItems, MAXTRADEITEM, DUBIOUSSCORE } from '../engine/data';
 import { totalCargoBays, filledCargoBays } from '../engine/utils/ship-helpers';
 import { formatCredits } from '../engine/utils';
 import { colors, spacing } from '../theme';
@@ -89,7 +89,7 @@ export default function SellCargoScreen() {
     operation: CargoSellOperation,
   ) => {
     setSelectedItem(itemIndex);
-    setSelectedQty(1);
+    setSelectedQty(ship.cargo[itemIndex]);
     setModalOperation(operation);
     setQtyModalVisible(true);
   };
@@ -113,10 +113,15 @@ export default function SellCargoScreen() {
       );
       setPendingAction(() => doSell);
       setConfirmVisible(true);
-    } else if (modalOperation === CargoSellOperation.JETTISON_CARGO) {
+    } else if (
+      modalOperation === CargoSellOperation.JETTISON_CARGO &&
+      gameState.policeRecordScore > DUBIOUSSCORE &&
+      !gameState.litterWarning
+    ) {
+      // One-time littering warning for players with a decent record (Cargo.c).
       setQtyModalVisible(false);
       setConfirmMessage(
-        `Jettisoning cargo is free but risky -- police may fine you for littering. Jettison ${selectedQty} ${tradeItems[selectedItem].name}?`,
+        "Dumping cargo in space is considered littering. If the police track you down, they'll fine you and your police record will suffer. Do you really want to jettison your cargo?",
       );
       setPendingAction(() => doSell);
       setConfirmVisible(true);
@@ -160,8 +165,7 @@ export default function SellCargoScreen() {
     }
   };
 
-  const renderCargoItem = useCallback(
-    ({ item }: { item: CargoItemRow }) => {
+  const renderCargoItem = ({ item }: { item: CargoItemRow }) => {
       const sellAvailable = item.sellPrice > 0;
 
       return (
@@ -226,9 +230,7 @@ export default function SellCargoScreen() {
           </View>
         </NeonBorder>
       );
-    },
-    [gameState],
-  );
+  };
 
   const getMaxQty = (): number => {
     if (selectedItem === null) return 0;
@@ -280,8 +282,8 @@ export default function SellCargoScreen() {
           title={`${getOperationLabel(modalOperation)} ${tradeItems[selectedItem].name}`}
           message={
             modalOperation === CargoSellOperation.SELL_CARGO
-              ? `Price: ${formatCredits(gameState.sellPrice[selectedItem])} each\nQuantity: ${selectedQty}`
-              : `Quantity: ${selectedQty}`
+              ? `Price: ${formatCredits(gameState.sellPrice[selectedItem])} each`
+              : `You have ${ship.cargo[selectedItem]} units.`
           }
           buttons={[
             {
@@ -302,7 +304,23 @@ export default function SellCargoScreen() {
             setQtyModalVisible(false);
             setSelectedItem(null);
           }}
-        />
+        >
+          <View style={styles.qtyRow}>
+            <QuantitySelector
+              value={Math.min(selectedQty, getMaxQty())}
+              min={1}
+              max={getMaxQty()}
+              onChange={setSelectedQty}
+            />
+            <RetroButton
+              title="All"
+              onPress={() => setSelectedQty(getMaxQty())}
+              color={colors.cyan}
+              small
+              disabled={selectedQty >= getMaxQty()}
+            />
+          </View>
+        </AlertModal>
       )}
 
       {/* Confirmation Modal for Dump/Jettison */}
@@ -337,6 +355,12 @@ export default function SellCargoScreen() {
 }
 
 const styles = StyleSheet.create({
+  qtyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

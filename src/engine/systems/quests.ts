@@ -56,6 +56,8 @@ import {
   getFuelTanks,
 } from '../utils/ship-helpers';
 import { increaseRandomSkill } from './skills';
+import { recalculateBuyPrices } from './trading';
+import { currentWorth } from './scoring';
 
 // =============================================================================
 // Interfaces
@@ -83,6 +85,8 @@ export interface QuestResult {
    * chains to INSTALL_LIGHTNING_SHIELD).
    */
   chainToEvent?: number;
+  /** MOON_BOUGHT accepted: the game ends with the moon retirement (C: UtopiaForm). */
+  retireToMoon?: boolean;
 }
 
 export interface QuestInfo {
@@ -108,109 +112,14 @@ export interface QuestInfo {
  * (from original: if OpenQ > 3, new quest events are hidden).
  */
 export function canDoEvent(eventType: number, state: GameState): boolean {
-  const openQ = countOpenQuests(state);
+  if (eventType < 0) return false;
 
-  // First check event-specific prerequisites (from original SystemInfoEvent.c)
-  switch (eventType) {
-    case SpecialEventType.BUY_TRIBBLE:
-      // Only show if player doesn't have tribbles (note: original C used BUYTRIBBLE
-      // to mean the buyer; the naming is swapped vs the event meaning)
-      return state.ship.tribbles > 0;
+  if (isEventHidden(eventType, state)) return false;
 
-    case SpecialEventType.TRIBBLE:
-      // Buy a tribble (the naming in the original is confusing)
-      return state.ship.tribbles <= 0;
-
-    case SpecialEventType.ERASE_RECORD:
-      return state.policeRecordScore < DUBIOUSSCORE;
-
-    case SpecialEventType.CARGO_FOR_SALE:
-      return filledCargoBays(state.ship) <=
-        totalCargoBays(state.ship, state.japoriDiseaseStatus, state.reactorStatus) - 3;
-
-    // Quest-starting events require police record >= DUBIOUS (not a criminal)
-    case SpecialEventType.DRAGONFLY_QUEST:
-    case SpecialEventType.JAPORI_DISEASE:
-    case SpecialEventType.ALIEN_ARTIFACT:
-    case SpecialEventType.AMBASSADOR_JAREK:
-    case SpecialEventType.EXPERIMENT:
-      return state.policeRecordScore >= DUBIOUSSCORE;
-
-    // Wild requires the player IS a criminal (record < DUBIOUS)
-    case SpecialEventType.TRANSPORT_WILD:
-      return state.policeRecordScore < DUBIOUSSCORE;
-
-    // Reactor requires criminal + reputation >= AVERAGE + not already started
-    case SpecialEventType.GET_REACTOR:
-      return state.policeRecordScore < DUBIOUSSCORE &&
-        state.reputationScore >= AVERAGEREP &&
-        state.reactorStatus === 0;
-
-    case SpecialEventType.REACTOR_DELIVERED:
-      return state.reactorStatus > 0 && state.reactorStatus < 21;
-
-    case SpecialEventType.MONSTER_KILLED:
-      return state.monsterStatus >= 2;
-
-    case SpecialEventType.EXPERIMENT_STOPPED:
-      return state.experimentStatus >= 1 && state.experimentStatus < 12;
-
-    case SpecialEventType.EXPERIMENT_NOT_STOPPED:
-      // Shown always when assigned (it's a just-a-message event)
-      return true;
-
-    case SpecialEventType.FLY_BARATAS:
-      return state.dragonflyStatus >= 1;
-
-    case SpecialEventType.FLY_MELINA:
-      return state.dragonflyStatus >= 2;
-
-    case SpecialEventType.FLY_REGULAS:
-      return state.dragonflyStatus >= 3;
-
-    case SpecialEventType.DRAGONFLY_DESTROYED:
-      return state.dragonflyStatus >= 5;
-
-    case SpecialEventType.SCARAB_QUEST:
-      return state.reputationScore >= AVERAGEREP && state.scarabStatus === 0;
-
-    case SpecialEventType.SCARAB_DESTROYED:
-      return state.scarabStatus === 2;
-
-    case SpecialEventType.GET_HULL_UPGRADED:
-      return state.scarabStatus === 2;
-
-    case SpecialEventType.MEDICINE_DELIVERY:
-      return state.japoriDiseaseStatus === 1;
-
-    case SpecialEventType.JAPORI_DISEASE:
-      return state.japoriDiseaseStatus === 0;
-
-    case SpecialEventType.ARTIFACT_DELIVERY:
-      return state.artifactOnBoard;
-
-    case SpecialEventType.JAREK_GETS_OUT:
-      return state.jarekStatus === 1;
-
-    case SpecialEventType.WILD_GETS_OUT:
-      return state.wildStatus === 1;
-
-    case SpecialEventType.GEMULON_RESCUED:
-      return state.invasionStatus >= 1 && state.invasionStatus <= 7;
-
-    case SpecialEventType.MOON_FOR_SALE:
-      return !state.moonBought;
-
-    case SpecialEventType.MOON_BOUGHT:
-      return state.moonBought;
-
-    default:
-      break;
-  }
-
-  // For new quest-starting events, enforce the max 3 open quests limit
-  if (openQ > 3) {
-    const questStartingEvents = [
+  // For new quest-starting events, enforce the max open quests limit
+  // (C: else if (OpenQ > 3 && ...) hide).
+  if (countOpenQuests(state) > 3) {
+    const questStartingEvents: number[] = [
       SpecialEventType.TRIBBLE,
       SpecialEventType.SPACE_MONSTER,
       SpecialEventType.DRAGONFLY_QUEST,
@@ -229,6 +138,102 @@ export function canDoEvent(eventType: number, state: GameState): boolean {
   }
 
   return true;
+}
+
+/**
+ * The first half of the visibility test in DrawSystemInformationForm()
+ * (SystemInfoEvent.c): event-specific prerequisites.
+ */
+function isEventHidden(eventType: number, state: GameState): boolean {
+  switch (eventType) {
+    case SpecialEventType.BUY_TRIBBLE:
+      return state.ship.tribbles <= 0;
+    case SpecialEventType.ERASE_RECORD:
+      return state.policeRecordScore >= DUBIOUSSCORE;
+    case SpecialEventType.CARGO_FOR_SALE:
+      return filledCargoBays(state.ship) >
+        totalCargoBays(state.ship, state.japoriDiseaseStatus, state.reactorStatus) - 3;
+    case SpecialEventType.DRAGONFLY_QUEST:
+    case SpecialEventType.ALIEN_ARTIFACT:
+    case SpecialEventType.AMBASSADOR_JAREK:
+    case SpecialEventType.EXPERIMENT:
+      return state.policeRecordScore < DUBIOUSSCORE;
+    case SpecialEventType.JAPORI_DISEASE:
+      return state.policeRecordScore < DUBIOUSSCORE || state.japoriDiseaseStatus !== 0;
+    case SpecialEventType.TRANSPORT_WILD:
+      return state.policeRecordScore >= DUBIOUSSCORE;
+    case SpecialEventType.GET_REACTOR:
+      return state.policeRecordScore >= DUBIOUSSCORE ||
+        state.reputationScore < AVERAGEREP ||
+        state.reactorStatus !== 0;
+    case SpecialEventType.REACTOR_DELIVERED:
+      return !(state.reactorStatus > 0 && state.reactorStatus < 21);
+    case SpecialEventType.MONSTER_KILLED:
+      return state.monsterStatus < 2;
+    case SpecialEventType.EXPERIMENT_STOPPED:
+      return !(state.experimentStatus >= 1 && state.experimentStatus < 12);
+    case SpecialEventType.FLY_BARATAS:
+      return state.dragonflyStatus < 1;
+    case SpecialEventType.FLY_MELINA:
+      return state.dragonflyStatus < 2;
+    case SpecialEventType.FLY_REGULAS:
+      return state.dragonflyStatus < 3;
+    case SpecialEventType.DRAGONFLY_DESTROYED:
+      return state.dragonflyStatus < 5;
+    case SpecialEventType.SCARAB_QUEST:
+      return state.reputationScore < AVERAGEREP || state.scarabStatus !== 0;
+    case SpecialEventType.SCARAB_DESTROYED:
+    case SpecialEventType.GET_HULL_UPGRADED:
+      return state.scarabStatus !== 2;
+    case SpecialEventType.MEDICINE_DELIVERY:
+      return state.japoriDiseaseStatus !== 1;
+    case SpecialEventType.ARTIFACT_DELIVERY:
+      return !state.artifactOnBoard;
+    case SpecialEventType.JAREK_GETS_OUT:
+      return state.jarekStatus !== 1;
+    case SpecialEventType.WILD_GETS_OUT:
+      return state.wildStatus !== 1;
+    case SpecialEventType.GEMULON_RESCUED:
+      return !(state.invasionStatus >= 1 && state.invasionStatus <= 7);
+    case SpecialEventType.MOON_FOR_SALE:
+      return state.moonBought ||
+        currentWorth(
+          state.credits, state.debt, state.ship, state.moonBought,
+          state.buyingPrice, state.scarabStatus,
+        ) < Math.trunc((COSTMOON * 4) / 5);
+    case SpecialEventType.MOON_BOUGHT:
+      return !state.moonBought;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Price of each special event (positive = cost, negative = reward), from the
+ * SpecialEvent table in Global.c. Kept here because index 9 (TRIBBLE, the
+ * merchant prince selling a tribble for 1000) and 11 (BUYTRIBBLE, free) are
+ * swapped in the data table.
+ */
+const EVENT_PRICE: number[] = [
+  0, 0, 0, 0, -15000, 0, 0, COSTMOON, 3000, 1000, 5000, 0, 0, 0, 1000, 0, 0,
+  -1000, -20000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
+/** JustAMessage flag of each special event (Global.c): OK button vs Yes/No. */
+const EVENT_JUST_A_MESSAGE: boolean[] = [
+  true, true, true, true, true, true, false, false, false, false, false, false,
+  true, true, false, false, false, true, true, false, false, true, true, false,
+  true, false, false, false, true, false, true, true, true, true, true, true, true,
+];
+
+/** Price of a special event (positive = cost, negative = reward). */
+export function getEventPrice(eventType: number): number {
+  return EVENT_PRICE[eventType] ?? 0;
+}
+
+/** Whether the event is only a message (OK button) rather than a Yes/No choice. */
+export function isEventJustAMessage(eventType: number): boolean {
+  return EVENT_JUST_A_MESSAGE[eventType] ?? true;
 }
 
 // =============================================================================
@@ -253,11 +258,11 @@ export function handleSpecialEvent(
 ): QuestResult {
   const eventData = specialEvents[eventType];
   const defaultResult: QuestResult = {
-    messages: [eventData.questString],
+    messages: eventData ? [eventData.questString] : [],
     stateChanges: {},
     questComplete: false,
-    requiresConfirmation: !eventData.justAMessage,
-    cost: eventData.price,
+    requiresConfirmation: !isEventJustAMessage(eventType),
+    cost: getEventPrice(eventType),
     blocked: false,
   };
 
@@ -284,7 +289,9 @@ export function handleSpecialEvent(
             "You must choose between Wild and the reactor.",
           ],
           requiresConfirmation: true,
-          stateChanges: { reactorStatus: 1 },
+          // C: if the player says goodbye to Wild, WildStatus = 0, then the
+          // reactor is taken on board.
+          stateChanges: { reactorStatus: 1, wildStatus: 0 },
         };
       }
       return {
@@ -322,7 +329,7 @@ export function handleSpecialEvent(
           "We thank you for destroying the space monster that has been terrorizing " +
           "the traders near Acamar. As a token of our gratitude, we award you 15,000 credits.",
         ],
-        stateChanges: { monsterStatus: 3 },
+        // C does not change MonsterStatus here (it stays 2).
         cost: -15000,
         questComplete: true,
       };
@@ -410,7 +417,8 @@ export function handleSpecialEvent(
           "You arrived too late! The experiment has created a dangerous singularity " +
           "near Daled. Space-time fabric rips may appear when you travel!",
         ],
-        stateChanges: { experimentStatus: 13 },
+        // C changes nothing here: ExperimentStatus must stay 12, otherwise
+        // the fabric rip (which requires status 12) would be switched off.
         questComplete: true,
       };
 
@@ -545,6 +553,7 @@ export function handleSpecialEvent(
         ],
         stateChanges: { moonBought: true },
         questComplete: true,
+        retireToMoon: true,
       };
 
     // =========================================================================
@@ -625,7 +634,11 @@ export function handleSpecialEvent(
           "A hacker can erase your police record for 5,000 credits. " +
           "Do you want to hire him?",
         ],
-        stateChanges: { policeRecordScore: CLEANSCORE },
+        // C: RecalculateSellPrices() removes the 10% criminal markdown.
+        stateChanges: {
+          policeRecordScore: CLEANSCORE,
+          sellPrice: state.sellPrice.map((p) => Math.trunc((p * 100) / 90)),
+        },
         cost: 5000,
         requiresConfirmation: true,
       };
@@ -783,7 +796,14 @@ export function handleSpecialEvent(
           "Ambassador Jarek has been safely delivered to the Devidia system. " +
           "He thanks you warmly for the passage.",
         ],
-        stateChanges: { jarekStatus: 2 },
+        // C: RecalculateBuyPrices() -- Jarek's haggling computer improves trading.
+        stateChanges: {
+          jarekStatus: 2,
+          buyPrice: recalculateBuyPrices(
+            state.mercenaries[0].curSystem, state.solarSystems, state.sellPrice,
+            state.ship, state.mercenaries, 2, state.policeRecordScore, state.difficulty,
+          ),
+        },
         questComplete: true,
       };
 
@@ -864,7 +884,7 @@ export function handleSpecialEvent(
 
       // Also update the buyingPrice to track cost basis
       const updatedBuyingPrice = [...state.buyingPrice];
-      updatedBuyingPrice[cargoType] += specialEvents[SpecialEventType.CARGO_FOR_SALE].price;
+      updatedBuyingPrice[cargoType] += getEventPrice(SpecialEventType.CARGO_FOR_SALE);
 
       return {
         ...defaultResult,

@@ -148,6 +148,11 @@ export default function CommanderStatusScreen() {
           onPress={() => navigation.navigate('Bank')}
           color={colors.gold}
         />
+        <RetroButton
+          title="Options"
+          onPress={() => navigation.navigate('Settings')}
+          color={colors.textSecondary}
+        />
       </View>
     </ScreenContainer>
   );

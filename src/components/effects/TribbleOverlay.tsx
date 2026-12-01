@@ -179,7 +179,7 @@ export default function TribbleOverlay({ tribbleCount }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   tribble: {
     position: 'absolute',

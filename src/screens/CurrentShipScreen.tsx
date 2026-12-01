@@ -37,6 +37,7 @@ import {
   totalShieldStrength,
 } from '../engine/utils/ship-helpers';
 import { colors, spacing } from '../theme';
+import { ShipImage } from '../components/art/Art';
 
 const MONO_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
@@ -130,11 +131,7 @@ export default function CurrentShipScreen() {
     <ScreenContainer scrollable>
       {/* Ship Type Header */}
       <View style={styles.shipHeader}>
-        <View style={styles.shipIconPlaceholder}>
-          <RetroText size="title" color={colors.cyan} bold center>
-            {st.name.charAt(0)}
-          </RetroText>
-        </View>
+        <ShipImage type={ship.type} size={200} />
         <RetroText size="xl" color={colors.cyan} bold center>
           {st.name}
         </RetroText>
@@ -362,17 +359,6 @@ const styles = StyleSheet.create({
   shipHeader: {
     alignItems: 'center',
     paddingVertical: spacing.md,
-    marginBottom: spacing.sm,
-  },
-  shipIconPlaceholder: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.panelLight,
-    borderWidth: 1,
-    borderColor: colors.cyan,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: spacing.sm,
   },
   section: {

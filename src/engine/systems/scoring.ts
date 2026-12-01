@@ -7,6 +7,7 @@
 import {
   Ship,
   EndGameStatus,
+  HighScore,
 } from '../types';
 
 import {
@@ -23,6 +24,7 @@ import {
   MAXWEAPON,
   MAXSHIELD,
   MAXGADGET,
+  MAXHIGHSCORE,
 } from '../data';
 
 import { getHullStrength, getFuel } from '../utils/ship-helpers';
@@ -162,27 +164,29 @@ export function getScore(
   worth: number,
   difficulty: number,
 ): number {
+  // C long division truncates toward zero (worth can be negative when the
+  // commander dies in debt), so use Math.trunc rather than Math.floor.
+  const w = Math.trunc(worth);
+
   // Soft cap on worth above 1M
   const cappedWorth =
-    worth < 1000000
-      ? worth
-      : 1000000 + Math.floor((worth - 1000000) / 10);
+    w < 1000000
+      ? w
+      : 1000000 + Math.trunc((w - 1000000) / 10);
 
   if (endStatus === EndGameStatus.KILLED) {
-    return Math.floor((difficulty + 1) * Math.floor((cappedWorth * 90) / 50000));
+    return (difficulty + 1) * Math.trunc((cappedWorth * 90) / 50000);
   }
 
   if (endStatus === EndGameStatus.RETIRED) {
-    return Math.floor((difficulty + 1) * Math.floor((cappedWorth * 95) / 50000));
+    return (difficulty + 1) * Math.trunc((cappedWorth * 95) / 50000);
   }
 
   // MOON ending
   let d = (difficulty + 1) * 100 - days;
   if (d < 0) d = 0;
 
-  return Math.floor(
-    (difficulty + 1) * Math.floor((cappedWorth + d * 1000) / 500),
-  );
+  return (difficulty + 1) * Math.trunc((cappedWorth + d * 1000) / 500);
 }
 
 // -----------------------------------------------------------------------------
@@ -200,9 +204,54 @@ export function getScore(
  * @returns       Formatted string like "12.3%"
  */
 export function formatScore(score: number): string {
-  const integer = Math.floor(score / 50);
-  const decimal = Math.floor((score % 50) / 5);
-  return `${integer}.${decimal}%`;
+  // C: (a / 50) "." ((a % 50) / 5) with truncating division. Negative
+  // scores are rendered with a single leading minus sign.
+  const abs = Math.abs(Math.trunc(score));
+  const integer = Math.trunc(abs / 50);
+  const decimal = Math.trunc((abs % 50) / 5);
+  return `${score < 0 ? '-' : ''}${integer}.${decimal}%`;
+}
+
+// -----------------------------------------------------------------------------
+// High Scores
+// -----------------------------------------------------------------------------
+
+/**
+ * Inserts a finished game into the high score table.
+ * Ported from Traveler.c EndOfGame(): the new entry goes before the first
+ * entry it beats (higher score; or equal score and higher worth; or equal
+ * score and worth and more days) or into the first empty slot. The table
+ * keeps MAXHIGHSCORE entries.
+ *
+ * @returns The new table and the rank (0-based) of the new entry, or -1
+ *          if it did not make the list (table returned unchanged).
+ */
+export function addHighScore(
+  highScores: HighScore[],
+  entry: HighScore,
+): { highScores: HighScore[]; rank: number } {
+  const table: HighScore[] = [];
+  for (let i = 0; i < MAXHIGHSCORE; i++) {
+    const hs = highScores[i];
+    table.push(hs ? { ...hs } : { name: '', status: 0, days: 0, worth: 0, difficulty: 0 });
+  }
+
+  const a = getScore(entry.status, entry.days, entry.worth, entry.difficulty);
+  for (let i = 0; i < MAXHIGHSCORE; i++) {
+    const hs = table[i];
+    const b = getScore(hs.status, hs.days, hs.worth, hs.difficulty);
+    if (
+      a > b ||
+      (a === b && entry.worth > hs.worth) ||
+      (a === b && entry.worth === hs.worth && entry.days > hs.days) ||
+      hs.name === ''
+    ) {
+      table.splice(i, 0, { ...entry });
+      table.length = MAXHIGHSCORE;
+      return { highScores: table, rank: i };
+    }
+  }
+  return { highScores: table, rank: -1 };
 }
 
 // -----------------------------------------------------------------------------

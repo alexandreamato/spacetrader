@@ -16,6 +16,8 @@ import {
   SystemStatus,
   SpecialEventType,
   PoliticalSystemType,
+  ShieldType,
+  NewsEvent,
 } from '../types';
 
 import {
@@ -27,6 +29,9 @@ import {
   MAXSHIELD,
   MAXWORMHOLE,
   MAXSOLARSYSTEM,
+  MAXCREW,
+  MAXCREWMEMBER,
+  OGSYSTEM,
   MAXTRIBBLES,
   DEBTTOOLARGE,
   DUBIOUSSCORE,
@@ -43,7 +48,13 @@ import {
   hasWeapon,
   getFuelTanks,
   getFuel,
+  getHullStrength,
+  getFirstEmptySlot,
 } from '../utils/ship-helpers';
+
+import { currentShipPriceWithoutCargo } from './banking';
+import { buyFuel, buyRepairs } from './shipyard';
+import { addNewsEvent, addSystemSpecialNewsEvents } from './newspaper';
 
 // -----------------------------------------------------------------------------
 // Wormhole Functions
@@ -247,11 +258,11 @@ export function changeQuantities(
     const newSystem = { ...system, qty: [...system.qty] };
     newSystem.countDown--;
 
+    // C: if (CountDown > STARTCOUNTDOWN) clamp; else if (<= 0) reinit; else drift.
+    // Clamping consumes the turn (no quantity drift), as in the original.
     if (newSystem.countDown > startCountdown(difficulty)) {
       newSystem.countDown = startCountdown(difficulty);
-    }
-
-    if (newSystem.countDown <= 0) {
+    } else if (newSystem.countDown <= 0) {
       initializeTradeItems(newSystem, idx, solarSystems, difficulty);
     } else {
       for (let j = 0; j < MAXTRADEITEM; j++) {
@@ -302,24 +313,24 @@ function initializeTradeItems(
       (1 + sizeSystem.size);
 
     if (i === TradeItemType.ROBOTS || i === TradeItemType.NARCOTICS) {
-      system.qty[i] = Math.floor((system.qty[i] * (5 - difficulty)) / (6 - difficulty)) + 1;
+      system.qty[i] = Math.trunc((system.qty[i] * (5 - difficulty)) / (6 - difficulty)) + 1;
     }
 
     if (tradeItems[i].cheapResource >= 0) {
       if (system.specialResources === tradeItems[i].cheapResource) {
-        system.qty[i] = Math.floor((system.qty[i] * 4) / 3);
+        system.qty[i] = Math.trunc((system.qty[i] * 4) / 3);
       }
     }
 
     if (tradeItems[i].expensiveResource >= 0) {
       if (system.specialResources === tradeItems[i].expensiveResource) {
-        system.qty[i] = Math.floor((system.qty[i] * 3) / 4);
+        system.qty[i] = (system.qty[i] * 3) >> 2; // C uses >> 2
       }
     }
 
     if (tradeItems[i].doublePriceStatus >= 0) {
       if (system.status === tradeItems[i].doublePriceStatus) {
-        system.qty[i] = Math.floor(system.qty[i] / 5);
+        system.qty[i] = Math.trunc(system.qty[i] / 5); // C truncates toward zero
       }
     }
 
@@ -355,20 +366,25 @@ function shuffleStatus(solarSystems: SolarSystem[]): SolarSystem[] {
 
 /**
  * Handle tribble growth and interaction with cargo on arrival.
- * Ported from the tribble handling in Traveler.c (lines 2267-2321).
+ * Ported from the tribble handling in Travel() in Traveler.c.
  *
- * @param ship        Player's ship
- * @param difficulty  Current game difficulty
- * @returns           Updated ship and messages
+ * @param ship          Player's ship
+ * @param difficulty    Current game difficulty (unused; kept for API compatibility)
+ * @param reactorStatus Morgan's reactor status: an active reactor irradiates the tribbles
+ * @param buyingPrice   Cargo cost basis; scaled down when tribbles eat food/narcotics
+ * @returns             Updated ship, cost basis and messages
  */
 export function handleTribbleGrowth(
   ship: Ship,
   difficulty: number,
-): { ship: Ship; messages: string[] } {
+  reactorStatus: number = 0,
+  buyingPrice?: number[],
+): { ship: Ship; messages: string[]; buyingPrice?: number[] } {
+  void difficulty;
   const messages: string[] = [];
 
   if (ship.tribbles <= 0) {
-    return { ship, messages };
+    return { ship, messages, buyingPrice };
   }
 
   const s: Ship = {
@@ -380,22 +396,43 @@ export function handleTribbleGrowth(
     gadget: [...ship.gadget],
     crew: [...ship.crew],
   };
+  const bp = buyingPrice ? [...buyingPrice] : undefined;
 
   const previousTribbles = s.tribbles;
   let foodOnBoard = false;
 
-  if (s.tribbles > 0 && s.cargo[TradeItemType.NARCOTICS] > 0) {
+  if (s.tribbles > 0 && reactorStatus > 0 && reactorStatus < 21) {
+    // C: radiation from the Ion Reactor kills half of the tribbles
+    s.tribbles = Math.trunc(s.tribbles / 2);
+    if (s.tribbles < 10) {
+      s.tribbles = 0;
+      messages.push('The radiation from the Ion Reactor is deadly to Tribbles. All of the Tribbles on board your ship have died.');
+    } else {
+      messages.push('The radiation from the Ion Reactor seems to be deadly to Tribbles. Half the Tribbles on board died.');
+    }
+  } else if (s.tribbles > 0 && s.cargo[TradeItemType.NARCOTICS] > 0) {
     s.tribbles = 1 + getRandom(3);
     const j = 1 + getRandom(3);
-    const narcRemoved = Math.min(j, s.cargo[TradeItemType.NARCOTICS]);
-    s.cargo[TradeItemType.NARCOTICS] -= narcRemoved;
-    s.cargo[TradeItemType.FURS] += narcRemoved;
-    messages.push('The tribbles ate your narcotics and died!');
+    const i = Math.min(j, s.cargo[TradeItemType.NARCOTICS]);
+    if (bp) {
+      bp[TradeItemType.NARCOTICS] = Math.trunc(
+        (bp[TradeItemType.NARCOTICS] * (s.cargo[TradeItemType.NARCOTICS] - i)) /
+          s.cargo[TradeItemType.NARCOTICS],
+      );
+    }
+    s.cargo[TradeItemType.NARCOTICS] -= i;
+    s.cargo[TradeItemType.FURS] += i;
+    messages.push('Tribbles ate your narcotics, and it killed most of them. At least the furs remained.');
   } else if (s.tribbles > 0 && s.cargo[TradeItemType.FOOD] > 0) {
     s.tribbles += 100 + getRandom(s.cargo[TradeItemType.FOOD] * 100);
-    const remaining = getRandom(s.cargo[TradeItemType.FOOD]);
-    s.cargo[TradeItemType.FOOD] = remaining;
-    messages.push('The tribbles ate some of your food and multiplied!');
+    const i = getRandom(s.cargo[TradeItemType.FOOD]);
+    if (bp) {
+      bp[TradeItemType.FOOD] = Math.trunc(
+        (bp[TradeItemType.FOOD] * i) / s.cargo[TradeItemType.FOOD],
+      );
+    }
+    s.cargo[TradeItemType.FOOD] = i;
+    messages.push('You find that, instead of food, some of your cargo bays contain only tribbles!');
     foodOnBoard = true;
   }
 
@@ -422,17 +459,18 @@ export function handleTribbleGrowth(
     }
   }
 
-  return { ship: s, messages };
+  return { ship: s, messages, buyingPrice: bp };
 }
 
 // -----------------------------------------------------------------------------
-// Increment Days (internal)
+// Increment Days
 // -----------------------------------------------------------------------------
 
 /**
- * Ported from IncDays in Traveler.c.
+ * Ported from IncDays in Traveler.c. Messages produced by the day change
+ * (the experiment being performed) are appended to `messages`.
  */
-function incDays(state: GameState, amount: number): GameState {
+export function incDays(state: GameState, amount: number, messages: string[] = []): GameState {
   const s = { ...state };
   s.days += amount;
 
@@ -475,7 +513,13 @@ function incDays(state: GameState, amount: number): GameState {
         }
         return sys;
       });
+      // in case Amount > 1
       s.experimentStatus = 12;
+      messages.push(
+        'The galaxy is abuzz with news of a terrible malfunction in Dr. Fehler\'s laboratory. ' +
+        'Evidently, he was not warned in time and he performed his experiment... with disastrous results!',
+      );
+      s.newsEvents = addNewsEvent(s.newsEvents, NewsEvent.EXPERIMENT_PERFORMED);
     }
   } else if (s.experimentStatus === 12 && s.fabricRipProbability > 0) {
     s.fabricRipProbability -= amount;
@@ -504,44 +548,48 @@ function payInterest(
 }
 
 // -----------------------------------------------------------------------------
-// Mercenary Wages (internal)
-// Ported from MercenaryMoney in Traveler.c.
+// Mercenary Wages
+// Ported from MercenaryMoney / MERCENARYHIREPRICE in Traveler.c / spacetrader.h.
 // -----------------------------------------------------------------------------
 
-function getMercenaryWages(
+/**
+ * Daily wages owed to hired crew. MERCENARYHIREPRICE(a) is 0 for a < 0 and,
+ * once Wild has been delivered (WildStatus == 2), for the special crew member
+ * at index >= MAXCREWMEMBER (Zeethibal works for free); everyone else costs
+ * (pilot + fighter + trader + engineer) * 3.
+ */
+export function getMercenaryWages(
   ship: Ship,
   mercenaries: CrewMember[],
   wildStatus: number,
 ): number {
   let toPay = 0;
-  for (let i = 1; i < 3; i++) {
+  for (let i = 1; i < MAXCREW; i++) {
     const crewIdx = ship.crew[i];
-    if (crewIdx >= 0) {
-      if (crewIdx >= mercenaries.length) continue;
-      if (wildStatus === 2) continue;
-      const merc = mercenaries[crewIdx];
-      toPay += (merc.pilot + merc.fighter + merc.trader + merc.engineer) * 3;
-    }
+    if (crewIdx < 0 || crewIdx >= mercenaries.length) continue;
+    if (crewIdx >= MAXCREWMEMBER && wildStatus === 2) continue;
+    const merc = mercenaries[crewIdx];
+    toPay += (merc.pilot + merc.fighter + merc.trader + merc.engineer) * 3;
   }
   return toPay;
 }
 
 // -----------------------------------------------------------------------------
-// Insurance Cost (internal)
+// Insurance Cost
 // Ported from InsuranceMoney in Traveler.c.
 // -----------------------------------------------------------------------------
 
-function getInsuranceCost(
-  insurance: boolean,
-  shipPriceNoInsurance: number,
-  noClaim: number,
-): number {
-  if (!insurance) return 0;
+/**
+ * Daily insurance premium: based on CurrentShipPriceWithoutCargo(true),
+ * which includes the resale value of all equipment.
+ */
+export function getInsuranceCost(state: GameState): number {
+  if (!state.insurance) return 0;
+  const shipPrice = currentShipPriceWithoutCargo(state.ship, state.scarabStatus, true);
   return Math.max(
     1,
-    Math.floor(
-      Math.floor((shipPriceNoInsurance * 5) / 2000) *
-      (100 - Math.min(noClaim, 90)) / 100,
+    Math.trunc(
+      (Math.trunc((shipPrice * 5) / 2000) * (100 - Math.min(state.noClaim, 90))) / 100,
     ),
   );
 }
@@ -572,20 +620,36 @@ export interface DoWarpResult {
   state: GameState;
   messages: string[];
   error?: string;
+  /**
+   * Set when Wild is aboard without a beam laser: the caller should ask the
+   * player whether to leave Wild behind and, if so, call doWarp again with
+   * `leaveWild: true` (C: WildWontGoAlert).
+   */
+  wildWontGo?: boolean;
+}
+
+export interface DoWarpOptions {
+  /** Warp via the Portable Singularity (C: DoWarp(true)). No costs, no day passes. */
+  viaSingularity?: boolean;
+  /** Player agreed to say goodbye to Jonathan Wild when the ship is not armed. */
+  leaveWild?: boolean;
 }
 
 /**
- * Execute the warp: consume fuel, increment days, handle countdown timers,
- * pay interest on debt, advance insurance no-claim, change quantities in
- * systems, handle reactor decay, restore shields, drift police record score.
+ * Execute the warp: pay wormhole tax, wages and insurance, consume fuel,
+ * pay interest, increment days, handle countdown timers, restore shields,
+ * drift police record score, change quantities and possibly fly through a
+ * timespace fabric rip.
  *
- * Ported from DoWarp in Traveler.c.
+ * Ported from DoWarp in Traveler.c plus the start of Travel() (fabric rip).
  *
  * @param gameState  Current full game state
+ * @param options    Singularity / Wild options
  * @returns          Updated game state with messages
  */
-export function doWarp(gameState: GameState): DoWarpResult {
+export function doWarp(gameState: GameState, options: DoWarpOptions = {}): DoWarpResult {
   const messages: string[] = [];
+  const viaSingularity = !!options.viaSingularity;
   let s = deepCloneState(gameState);
 
   const curSystem = s.mercenaries[0].curSystem;
@@ -594,11 +658,16 @@ export function doWarp(gameState: GameState): DoWarpResult {
   // --- Precondition: Wild requires beam laser or better ---
   if (s.wildStatus === 1) {
     if (!hasWeapon(s.ship, WeaponType.BEAM_LASER, false)) {
-      return {
-        state: gameState,
-        messages: [],
-        error: 'Jonathan Wild won\'t go with you if you don\'t have at least a beam laser.',
-      };
+      if (!options.leaveWild) {
+        return {
+          state: gameState,
+          messages: [],
+          error: 'Jonathan Wild won\'t go with you if you don\'t have at least a beam laser.',
+          wildWontGo: true,
+        };
+      }
+      s.wildStatus = 0;
+      messages.push('Jonathan Wild leaves your ship and goes into hiding.');
     }
   }
 
@@ -607,7 +676,7 @@ export function doWarp(gameState: GameState): DoWarpResult {
     return {
       state: gameState,
       messages: [],
-      error: 'Your debt is too large. You cannot leave this system.',
+      error: 'Your debt is too large. You are not allowed to leave this system until your debt is lowered.',
     };
   }
 
@@ -622,7 +691,7 @@ export function doWarp(gameState: GameState): DoWarpResult {
   }
 
   // --- Check insurance ---
-  const insuranceCost = getInsuranceCost(s.insurance, getApproxShipPrice(s), s.noClaim);
+  const insuranceCost = getInsuranceCost(s);
   if (s.insurance && insuranceCost + mercWages > s.credits) {
     return {
       state: gameState,
@@ -641,10 +710,15 @@ export function doWarp(gameState: GameState): DoWarpResult {
     };
   }
 
-  // --- Deduct costs ---
-  s.credits -= wormholeTax;
-  s.credits -= mercWages;
-  s.credits -= insuranceCost;
+  // --- Deduct costs (not when using the singularity) ---
+  if (!viaSingularity) {
+    s.credits -= wormholeTax;
+    s.credits -= mercWages;
+    s.credits -= insuranceCost;
+  } else {
+    // The Portable Singularity works only once (WarpFormEvent.c).
+    s.canSuperWarp = false;
+  }
 
   // --- Restore shields to full ---
   for (let i = 0; i < MAXSHIELD; i++) {
@@ -660,9 +734,7 @@ export function doWarp(gameState: GameState): DoWarpResult {
   };
 
   // --- Calculate distance and consume fuel ---
-  const viaWormhole = wormholeExists(curSystem, warpSystem, s.wormholes);
-
-  if (viaWormhole) {
+  if (wormholeExists(curSystem, warpSystem, s.wormholes) || viaSingularity) {
     s.arrivedViaWormhole = true;
   } else {
     const distance = getWarpDistance(curSystem, warpSystem, s.solarSystems);
@@ -673,15 +745,19 @@ export function doWarp(gameState: GameState): DoWarpResult {
   // --- Reset news events ---
   s.newsEvents = [];
 
-  // --- Pay interest and increment days ---
-  const interestResult = payInterest(s.credits, s.debt);
-  s.credits = interestResult.credits;
-  s.debt = interestResult.debt;
+  if (!viaSingularity) {
+    // normal warp: pay interest and increment days
+    const interestResult = payInterest(s.credits, s.debt);
+    s.credits = interestResult.credits;
+    s.debt = interestResult.debt;
 
-  s = incDays(s, 1);
+    s = incDays(s, 1, messages);
 
-  if (s.insurance) {
-    s.noClaim++;
+    if (s.insurance) {
+      s.noClaim++;
+    }
+  } else {
+    s.newsEvents = addNewsEvent(s.newsEvents, NewsEvent.ARRIVAL_VIA_SINGULARITY);
   }
 
   // --- Reset per-trip flags ---
@@ -712,11 +788,67 @@ export function doWarp(gameState: GameState): DoWarpResult {
 
   s.possibleToGoThroughRip = true;
 
-  // --- Change quantities and shuffle statuses ---
+  // --- Change quantities and shuffle statuses (C: done in Arrival()) ---
   s.solarSystems = changeQuantities(s.solarSystems, s.difficulty);
   s.solarSystems = shuffleStatus(s.solarSystems);
 
+  // --- Start of Travel(): if timespace is ripped, we may switch the warp system ---
+  if (
+    s.possibleToGoThroughRip &&
+    s.experimentStatus === 12 && s.fabricRipProbability > 0 &&
+    (getRandom(100) < s.fabricRipProbability ||
+      s.fabricRipProbability === FABRICRIPINITIALPROBABILITY)
+  ) {
+    messages.push(
+      'You have flown through a tear in the timespace continuum caused by Dr. Fehler\'s ' +
+      'failed experiment. You may not have reached your planned destination!',
+    );
+    s.warpSystem = getRandom(MAXSOLARSYSTEM);
+  }
+  s.possibleToGoThroughRip = false;
+
   return { state: s, messages };
+}
+
+// -----------------------------------------------------------------------------
+// In-flight repairs (one travel click)
+// -----------------------------------------------------------------------------
+
+/**
+ * Engineer repairs done on every travel click (start of the while-loop in
+ * Travel(), Traveler.c). Hull is repaired first; any overflow, doubled,
+ * goes into the shields in slot order.
+ */
+export function travelClickRepairs(
+  ship: Ship,
+  engineerSkill: number,
+  scarabStatus: number,
+): Ship {
+  const s: Ship = { ...ship, shieldStrength: [...ship.shieldStrength] };
+  const maxHull = getHullStrength(s, scarabStatus);
+  let repairs = getRandom(engineerSkill) >> 1;
+  s.hull += repairs;
+  if (s.hull > maxHull) {
+    repairs = s.hull - maxHull;
+    s.hull = maxHull;
+  } else {
+    repairs = 0;
+  }
+
+  // Shields are easier to repair
+  repairs = 2 * repairs;
+  for (let i = 0; i < MAXSHIELD; i++) {
+    if (s.shield[i] < 0) break;
+    s.shieldStrength[i] += repairs;
+    const power = shields[s.shield[i]].power;
+    if (s.shieldStrength[i] > power) {
+      repairs = s.shieldStrength[i] - power;
+      s.shieldStrength[i] = power;
+    } else {
+      repairs = 0;
+    }
+  }
+  return s;
 }
 
 // -----------------------------------------------------------------------------
@@ -725,8 +857,11 @@ export function doWarp(gameState: GameState): DoWarpResult {
 // -----------------------------------------------------------------------------
 
 /**
- * Handles arrival at the destination system.
- * Updates commander location, marks system visited.
+ * Handles arrival at the destination system (C Arrival()): updates commander
+ * location, resets the newspaper flag, marks the system visited and sets the
+ * news flags for the system's special event (SystemInfoEvent.c frmOpenEvent).
+ * Quantities/statuses are already changed in doWarp(); prices are
+ * determined by the caller.
  */
 export function arrival(gameState: GameState): GameState {
   const s = deepCloneState(gameState);
@@ -740,22 +875,133 @@ export function arrival(gameState: GameState): GameState {
   };
 
   s.alreadyPaidForNewspaper = false;
+  s.newsEvents = addSystemSpecialNewsEvents(s);
 
   return s;
 }
 
+/** Result of the complete arrival sequence. */
+export interface ProcessArrivalResult {
+  state: GameState;
+  messages: string[];
+  /**
+   * The reactor melted down on arrival. reactorStatus is already reset to 0;
+   * the caller must run EscapeWithPod() if state.escapePod, otherwise the
+   * ship is destroyed (game over).
+   */
+  reactorMeltdown: boolean;
+}
+
+/**
+ * The complete end of Travel() in Traveler.c after the last click: arrival
+ * bookkeeping, debt warning, reactor warnings and meltdown, tribbles
+ * (including irradiation), engineer hull repair on arrival, automatic fuel
+ * and repairs, the Og easter egg and the negative-cargo clamp.
+ * Prices must still be determined by the caller afterwards.
+ *
+ * Use this instead of arrival() + handleTribbleGrowth().
+ */
+export function processArrival(
+  gameState: GameState,
+  engineerSkill: number,
+): ProcessArrivalResult {
+  const messages: string[] = [];
+  let s = arrival(gameState);
+
+  // Check for Large Debt
+  if (s.debt >= 75000) {
+    messages.push('Your debt is getting too large. Reduce it quickly or your ship will be put on a chain!');
+  }
+
+  // Reactor warnings
+  if (s.reactorStatus === 2) {
+    messages.push('The Reactor was unstable to begin with. Now, it seems that it\'s rapidly consuming fuel. It is not clear what will happen if it runs out -- but you have no reason to suspect it will be anything good.');
+  } else if (s.reactorStatus === 16) {
+    messages.push('The Ion Reactor is emitting a shrill whine, and it\'s shaking. The display indicates that it is suffering from fuel starvation.');
+  } else if (s.reactorStatus === 18) {
+    messages.push('The Ion Reactor is smoking and making loud noises. The display warns that the core is close to the melting temperature.');
+  }
+
+  if (s.reactorStatus === 20) {
+    messages.push('Just as you approach the docking bay, the reactor explodes into a huge radioactive fireball!');
+    s.reactorStatus = 0;
+    return { state: s, messages, reactorMeltdown: true };
+  }
+
+  // Tribbles
+  const trib = handleTribbleGrowth(s.ship, s.difficulty, s.reactorStatus, s.buyingPrice);
+  s.ship = trib.ship;
+  if (trib.buyingPrice) s.buyingPrice = trib.buyingPrice;
+  messages.push(...trib.messages);
+  s.tribbleMessage = false;
+
+  // Engineer repairs on arrival
+  const maxHull = getHullStrength(s.ship, s.scarabStatus);
+  s.ship = { ...s.ship, hull: Math.min(maxHull, s.ship.hull + getRandom(engineerSkill)) };
+
+  let tryAutoRepair = true;
+  if (s.autoFuel) {
+    const fuel = buyFuel(s.ship, 999, s.credits);
+    s.ship = fuel.ship;
+    s.credits = fuel.credits;
+    if (getFuel(s.ship) < getFuelTanks(s.ship)) {
+      if (s.autoRepair && s.ship.hull < maxHull) {
+        messages.push('You don\'t have enough money to get a full tank or full hull repairs.');
+        tryAutoRepair = false;
+      } else {
+        messages.push('You don\'t have enough money to get a full tank.');
+      }
+    }
+  }
+
+  if (s.autoRepair && tryAutoRepair) {
+    const rep = buyRepairs(s.ship, 9999, s.credits, s.scarabStatus);
+    s.ship = rep.ship;
+    s.credits = rep.credits;
+    if (s.ship.hull < maxHull) {
+      messages.push('You don\'t have enough money to get your hull fully repaired.');
+    }
+  }
+
+  // Easter egg: exactly one of every trade good at Og gives a lightning shield
+  if (s.mercenaries[0].curSystem === OGSYSTEM) {
+    let i = 0;
+    while (i < MAXTRADEITEM) {
+      if (s.ship.cargo[i] !== 1) break;
+      ++i;
+    }
+    if (i >= MAXTRADEITEM) {
+      messages.push('Congratulations! An eccentric Easter Bunny decides to exchange your trade goods for a special present!');
+      const slot = getFirstEmptySlot(shipTypes[s.ship.type].shieldSlots, s.ship.shield);
+      if (slot >= 0) {
+        const shield = [...s.ship.shield];
+        const shieldStrength = [...s.ship.shieldStrength];
+        shield[slot] = ShieldType.LIGHTNING_SHIELD;
+        shieldStrength[slot] = shields[ShieldType.LIGHTNING_SHIELD].power;
+        s.ship = {
+          ...s.ship,
+          shield,
+          shieldStrength,
+          cargo: new Array(MAXTRADEITEM).fill(0),
+        };
+        s.buyingPrice = new Array(MAXTRADEITEM).fill(0);
+      }
+    }
+  }
+
+  // It seems a glitch may cause cargo bays to become negative
+  if (s.ship.cargo.some((c) => c < 0)) {
+    s.ship = { ...s.ship, cargo: s.ship.cargo.map((c) => (c < 0 ? 0 : c)) };
+  }
+
+  s = { ...s };
+  return { state: s, messages, reactorMeltdown: false };
+}
+
+
 // -----------------------------------------------------------------------------
 // Helpers
 // -----------------------------------------------------------------------------
-
-/** Approximate ship price for insurance calculation. */
-function getApproxShipPrice(state: GameState): number {
-  const st = shipTypes[state.ship.type];
-  let price = Math.floor((st.price * 3) / 4);
-  price -= (st.hullStrength - state.ship.hull) * st.repairCosts;
-  price -= (st.fuelTanks - state.ship.fuel) * st.costOfFuel;
-  return Math.max(0, price);
-}
 
 /** Deep clone game state to ensure immutability. */
 function deepCloneState(state: GameState): GameState {

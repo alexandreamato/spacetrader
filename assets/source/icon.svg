@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="35%" cy="30%" r="85%">
+      <stop offset="0" stop-color="#1B2550"/>
+      <stop offset="0.55" stop-color="#0C1230"/>
+      <stop offset="1" stop-color="#05070F"/>
+    </radialGradient>
+    <radialGradient id="planet" cx="35%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#FFD27A"/>
+      <stop offset="0.45" stop-color="#FF8A3D"/>
+      <stop offset="1" stop-color="#7A1E3A"/>
+    </radialGradient>
+    <radialGradient id="planetGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0.6" stop-color="#FF6B35" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FF6B35" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="trail" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#00F0FF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#00F0FF" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="hull" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E8FDFF"/>
+      <stop offset="0.5" stop-color="#7FF6FF"/>
+      <stop offset="1" stop-color="#00A8C8"/>
+    </linearGradient>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="-2000" y="-2000" width="4000" height="4000">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="softglow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="planetClip"><circle cx="700" cy="720" r="250"/></clipPath>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+
+  <!-- estrelas -->
+  <g fill="#FFFFFF">
+    <circle cx="120" cy="140" r="4" opacity="0.9"/>
+    <circle cx="260" cy="90" r="2.5" opacity="0.7"/>
+    <circle cx="420" cy="180" r="3" opacity="0.8"/>
+    <circle cx="880" cy="120" r="4" opacity="0.9"/>
+    <circle cx="760" cy="250" r="2.5" opacity="0.6"/>
+    <circle cx="160" cy="420" r="3" opacity="0.7"/>
+    <circle cx="90" cy="640" r="2.5" opacity="0.6"/>
+    <circle cx="300" cy="860" r="3" opacity="0.7"/>
+    <circle cx="940" cy="430" r="3" opacity="0.8"/>
+    <circle cx="560" cy="60" r="2" opacity="0.6"/>
+    <circle cx="200" cy="960" r="2" opacity="0.5"/>
+  </g>
+  <g fill="#00F0FF" filter="url(#softglow)">
+    <circle cx="610" cy="140" r="5"/>
+    <circle cx="140" cy="760" r="4"/>
+  </g>
+
+  <!-- planeta com anel -->
+  <circle cx="700" cy="720" r="330" fill="url(#planetGlow)"/>
+  <ellipse cx="700" cy="720" rx="420" ry="90" transform="rotate(-18 700 720)" fill="none" stroke="#FFD700" stroke-opacity="0.35" stroke-width="22"/>
+  <circle cx="700" cy="720" r="250" fill="url(#planet)"/>
+  <g clip-path="url(#planetClip)" opacity="0.25" fill="none" stroke="#7A1E3A" stroke-width="18">
+    <path d="M440 640 Q700 600 960 660"/>
+    <path d="M440 740 Q700 700 960 780"/>
+    <path d="M440 830 Q700 800 960 870"/>
+  </g>
+  <path d="M 284 783 A 420 90 0 0 0 1104 551" transform="rotate(-18 700 720) translate(-1 0)" fill="none"/>
+  <!-- metade da frente do anel -->
+  <path d="M 281.5 720 A 420 90 0 0 0 1118.5 720" transform="rotate(-18 700 720)" fill="none" stroke="#FFD700" stroke-opacity="0.85" stroke-width="22" filter="url(#softglow)"/>
+
+  <!-- rastro da nave -->
+  <path d="M 120 900 L 470 470" stroke="url(#trail)" stroke-width="34" stroke-linecap="round" filter="url(#glow)"/>
+  <path d="M 200 900 L 500 540" stroke="url(#trail)" stroke-width="10" stroke-linecap="round" opacity="0.7"/>
+  <path d="M 110 820 L 430 470" stroke="url(#trail)" stroke-width="10" stroke-linecap="round" opacity="0.7"/>
+
+  <!-- nave: ponta de flecha, apontando para cima-direita -->
+  <g transform="translate(520 420) rotate(45)" filter="url(#glow)">
+    <path d="M 0 -230 L 120 120 L 0 60 L -120 120 Z" fill="url(#hull)" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M 0 -150 L 40 20 L 0 0 L -40 20 Z" fill="#0A0E1A" opacity="0.55"/>
+    <circle cx="0" cy="-60" r="18" fill="#FF6B35"/>
+  </g>
+</svg>

@@ -1,6 +1,9 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { View } from 'react-native';
 import Svg, { Circle, Ellipse, Line, Path, Polyline } from 'react-native-svg';
+import TribbleOverlay from '../components/effects/TribbleOverlay';
+import { useGameStore } from '../store/game-store';
 
 import SystemInfoScreen from '../screens/SystemInfoScreen';
 import BuyCargoScreen from '../screens/BuyCargoScreen';
@@ -114,7 +117,10 @@ function TabIcon({ name, color, size }: TabIconProps) {
 }
 
 export default function MainTabNavigator() {
+  // Tribbles on board crawl over the screen, as in the original.
+  const tribbles = useGameStore((s) => s.gameState?.ship.tribbles ?? 0);
   return (
+    <View style={{ flex: 1 }}>
     <Tab.Navigator
       screenOptions={{
         headerStyle: { backgroundColor: '#131B2E' },
@@ -175,5 +181,7 @@ export default function MainTabNavigator() {
         }}
       />
     </Tab.Navigator>
+    <TribbleOverlay tribbleCount={tribbles} />
+    </View>
   );
 }

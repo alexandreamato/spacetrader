@@ -23,6 +23,7 @@ interface Props {
   bold?: boolean;
   center?: boolean;
   style?: StyleProp<TextStyle>;
+  numberOfLines?: number;
 }
 
 const SIZE_MAP: Record<TextSize, number> = {
@@ -46,12 +47,14 @@ export default function RetroText({
   bold = false,
   center = false,
   style,
+  numberOfLines,
 }: Props) {
   const { fontScale } = useWindowDimensions();
   const scale = Math.min(fontScale, MAX_FONT_SCALE);
 
   return (
     <Text
+      numberOfLines={numberOfLines}
       style={[
         styles.base,
         {

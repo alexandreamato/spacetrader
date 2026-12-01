@@ -9,6 +9,7 @@ import NeonBorder from '../components/common/NeonBorder';
 import { shipTypes, weapons, shields, gadgets } from '../engine/data';
 import { formatCredits } from '../engine/utils';
 import { colors, spacing } from '../theme';
+import { ShipImage } from '../components/art/Art';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ShipInfo'>;
 
@@ -28,6 +29,9 @@ export default function ShipInfoScreen({ route }: Props) {
 
   return (
     <ScreenContainer scrollable>
+      <View style={{ alignItems: 'center' }}>
+        <ShipImage type={shipType} size={220} />
+      </View>
       <RetroText size="xl" color={colors.cyan} bold center>
         {ship.name}
       </RetroText>

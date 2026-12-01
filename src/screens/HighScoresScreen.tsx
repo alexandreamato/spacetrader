@@ -11,7 +11,7 @@ import { useGameStore } from '../store/game-store';
 import { colors, spacing } from '../theme';
 import { difficultyNames, MAXHIGHSCORE } from '../engine/data';
 import { EndGameStatus } from '../engine/types';
-import { formatScore } from '../engine/systems/scoring';
+import { formatScore, getScore } from '../engine/systems/scoring';
 
 import ScreenContainer from '../components/layout/ScreenContainer';
 import RetroText from '../components/common/RetroText';
@@ -36,10 +36,9 @@ const STATUS_COLORS: Record<number, string> = {
 const RANK_COLORS = [colors.gold, colors.textSecondary, colors.orange];
 
 export default function HighScoresScreen({ navigation }: Props) {
-  const gameState = useGameStore((s) => s.gameState);
-  const highScores = gameState?.highScores ?? [];
+  const highScores = useGameStore((s) => s.highScores);
 
-  // Filter out empty/zeroed entries
+  // Filter out empty entries; the table is kept sorted best-first.
   const validScores = highScores
     .filter((hs) => hs.name.length > 0 || hs.worth > 0 || hs.days > 0)
     .slice(0, MAXHIGHSCORE);
@@ -80,7 +79,13 @@ export default function HighScoresScreen({ navigation }: Props) {
                     <RetroText size="lg" color={rankColor} bold>
                       #{index + 1}
                     </RetroText>
-                    <RetroText size="lg" color={colors.textPrimary} bold>
+                    <RetroText
+                      size="lg"
+                      color={colors.textPrimary}
+                      bold
+                      style={styles.rankName}
+                      numberOfLines={1}
+                    >
                       {score.name || 'Unknown'}
                     </RetroText>
                   </View>
@@ -89,7 +94,9 @@ export default function HighScoresScreen({ navigation }: Props) {
                   <View style={styles.scoreDetails}>
                     <DataRow
                       label="Score"
-                      value={formatScore(score.worth)}
+                      value={formatScore(
+                        getScore(score.status, score.days, score.worth, score.difficulty),
+                      )}
                       valueColor={rankColor}
                     />
                     <DataRow
@@ -106,6 +113,11 @@ export default function HighScoresScreen({ navigation }: Props) {
                       label="Days"
                       value={score.days}
                       valueColor={colors.cyan}
+                    />
+                    <DataRow
+                      label="Worth"
+                      value={`${score.worth.toLocaleString()} cr.`}
+                      valueColor={colors.gold}
                     />
                   </View>
                 </NeonBorder>
@@ -152,6 +164,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: spacing.sm,
+  },
+  rankName: {
+    flexShrink: 1,
+    marginLeft: spacing.md,
+    textAlign: 'right',
   },
   scoreDetails: {
     // DataRows stack vertically

@@ -16,6 +16,7 @@ import {
   PoliticalSystemType,
   SystemStatus,
   SpecialResource,
+  TradeItemType,
 } from '../types';
 
 import {
@@ -23,12 +24,16 @@ import {
   MAXWORMHOLE,
   MAXCREWMEMBER,
   MAXTRADEITEM,
-  MAXVERYRAREENCOUNTER,
+  MAXSPECIALEVENT,
+  MAXTECHLEVEL,
+  MAXPOLITICS,
+  MAXRESOURCES,
+  MAXSIZE,
+  MAXSTATUS,
   GALAXYWIDTH,
   GALAXYHEIGHT,
   MINDISTANCE,
   CLOSEDISTANCE,
-  FABRICRIPINITIALPROBABILITY,
   ENDFIXED,
   ACAMARSYSTEM,
   BARATASSYSTEM,
@@ -53,6 +58,7 @@ import {
 
 import { getRandom, sqrDistance, realDistance, sqr } from '../utils';
 import { randomSkill } from './skills';
+import { determinePrices, recalculateBuyPrices } from './trading';
 
 // -----------------------------------------------------------------------------
 // Trade Item Initialization
@@ -71,88 +77,53 @@ export function initializeTradeitems(
   index: number,
   difficulty: number,
 ): void {
+  // Faithful port of Traveler.c InitializeTradeitems() (integer arithmetic).
   const sys = systems[index];
+  const pol = politics[sys.politics];
 
   for (let i = 0; i < MAXTRADEITEM; i++) {
     const item = tradeItems[i];
 
-    if (sys.techLevel < item.techProduction) {
-      // System tech level too low to produce this item
+    if (
+      (i === TradeItemType.NARCOTICS && !pol.drugsOK) ||
+      (i === TradeItemType.FIREARMS && !pol.firearmsOK) ||
+      sys.techLevel < item.techProduction
+    ) {
       sys.qty[i] = 0;
-    } else {
-      // Base quantity depends on system size
-      sys.qty[i] = ((9 + getRandom(5)) - Math.abs(item.techTopProduction - sys.techLevel)) *
-        (1 + sys.size);
-
-      // If the system's politics wanted good matches this item, boost quantity
-      if (politics[sys.politics].wanted === i) {
-        sys.qty[i] = (sys.qty[i] * 4) / 3;
-      }
-
-      // Special resource bonus/penalty
-      if (sys.specialResources === item.cheapResource) {
-        sys.qty[i] = (sys.qty[i] * 4) / 3;
-      }
-      if (sys.specialResources === item.expensiveResource) {
-        sys.qty[i] = (sys.qty[i] * 3) / (4 + getRandom(1));
-      }
-
-      // Status effect: war/plague/etc can affect specific items
-      if (sys.status > 0) {
-        if (item.doublePriceStatus === sys.status) {
-          sys.qty[i] = sys.qty[i] / 5;
-        }
-      }
-
-      // Floor to integer
-      sys.qty[i] = Math.floor(sys.qty[i]);
-
-      // Ensure non-negative
-      if (sys.qty[i] < 0) {
-        sys.qty[i] = 0;
-      }
+      continue;
     }
-  }
-}
 
-// -----------------------------------------------------------------------------
-// Helper: distance check for system placement
-// -----------------------------------------------------------------------------
+    // The original uses SolarSystem[i].Size (trade item index used as the
+    // system index). Replicated faithfully, as in travel.ts; systems not yet
+    // generated count as size 0 (zero-initialised globals in the original).
+    const sizeSystem = systems[i];
+    const size = sizeSystem ? sizeSystem.size : 0;
+    let qty =
+      (9 + getRandom(5) - Math.abs(item.techTopProduction - sys.techLevel)) *
+      (1 + size);
 
-/**
- * Checks if a position (x, y) has a minimum distance from all existing systems.
- */
-function tooCloseToOther(
-  systems: SolarSystem[],
-  count: number,
-  x: number,
-  y: number,
-  minDist: number,
-): boolean {
-  for (let i = 0; i < count; i++) {
-    if (sqrDistance(x, y, systems[i].x, systems[i].y) < sqr(minDist)) {
-      return true;
+    // Because of the enormous profits possible, there shouldn't be too many
+    // robots or narcotics available
+    if (i === TradeItemType.ROBOTS || i === TradeItemType.NARCOTICS) {
+      qty = Math.trunc((qty * (5 - difficulty)) / (6 - difficulty)) + 1;
     }
-  }
-  return false;
-}
 
-/**
- * Checks if a position (x, y) has at least one neighbor within closeDist.
- */
-function hasCloseNeighbor(
-  systems: SolarSystem[],
-  count: number,
-  x: number,
-  y: number,
-  closeDist: number,
-): boolean {
-  for (let i = 0; i < count; i++) {
-    if (sqrDistance(x, y, systems[i].x, systems[i].y) <= sqr(closeDist)) {
-      return true;
+    if (item.cheapResource >= 0 && sys.specialResources === item.cheapResource) {
+      qty = Math.trunc((qty * 4) / 3);
     }
+
+    if (item.expensiveResource >= 0 && sys.specialResources === item.expensiveResource) {
+      qty = (qty * 3) >> 2;
+    }
+
+    if (item.doublePriceStatus >= 0 && sys.status === item.doublePriceStatus) {
+      qty = Math.trunc(qty / 5);
+    }
+
+    qty = qty - getRandom(10) + getRandom(10);
+
+    sys.qty[i] = qty < 0 ? 0 : qty;
   }
-  return false;
 }
 
 // -----------------------------------------------------------------------------
@@ -161,6 +132,8 @@ function hasCloseNeighbor(
 
 /**
  * Generates the complete initial game state for a new game of Space Trader.
+ * Faithful port of Traveler.c StartNewGame() plus the price determination and
+ * lottery placement done when the New Commander form is closed.
  *
  * @param commanderName  The player's chosen name
  * @param difficulty     Selected difficulty level
@@ -182,110 +155,96 @@ export function startNewGame(
   // Step 1: Generate solar systems
   // =========================================================================
   const systems: SolarSystem[] = [];
+  const wormholes: number[] = [];
 
-  // Place the first 6 systems in a 3x2 grid pattern (for wormhole endpoints)
-  for (let i = 0; i < MAXWORMHOLE; i++) {
-    const x = Math.floor(
-      ((CLOSEDISTANCE / 2) - getRandom(CLOSEDISTANCE)) +
-      ((GALAXYWIDTH * (1 + 2 * (i % 3))) / 6),
-    );
-    const y = Math.floor(
-      ((CLOSEDISTANCE / 2) - getRandom(CLOSEDISTANCE)) +
-      ((GALAXYHEIGHT * (i < 3 ? 1 : 3)) / 4),
-    );
-
-    const politicsType = getRandom(17);
-    let techLevel = getRandom(8);
-
-    // Filter tech level to be within the political system's min/max
-    if (techLevel < politics[politicsType].minTechLevel) {
-      techLevel = politics[politicsType].minTechLevel;
-    }
-    if (techLevel > politics[politicsType].maxTechLevel) {
-      techLevel = politics[politicsType].maxTechLevel;
-    }
-
-    systems.push({
-      nameIndex: i,
-      x: Math.max(0, Math.min(GALAXYWIDTH - 1, x)),
-      y: Math.max(0, Math.min(GALAXYHEIGHT - 1, y)),
-      techLevel,
-      politics: politicsType,
-      status: getRandom(100) < 15 ? 1 + getRandom(7) : SystemStatus.UNEVENTFUL,
-      specialResources: getRandom(5) >= 3 ? 1 + getRandom(12) : SpecialResource.NOTHING_SPECIAL,
-      size: getRandom(5),
-      qty: new Array(MAXTRADEITEM).fill(0),
-      countDown: 0,
-      visited: false,
-      special: -1,
-    });
-  }
-
-  // Place the remaining systems randomly
-  for (let i = MAXWORMHOLE; i < MAXSOLARSYSTEM; i++) {
+  let i = 0;
+  while (i < MAXSOLARSYSTEM) {
     let x: number;
     let y: number;
-    let attempts = 0;
-
-    do {
+    if (i < MAXWORMHOLE) {
+      // Place the first systems somewhere in the centre
+      x = ((CLOSEDISTANCE >> 1) - getRandom(CLOSEDISTANCE)) +
+        Math.trunc((GALAXYWIDTH * (1 + 2 * (i % 3))) / 6);
+      y = ((CLOSEDISTANCE >> 1) - getRandom(CLOSEDISTANCE)) +
+        Math.trunc((GALAXYHEIGHT * (i < 3 ? 1 : 3)) / 4);
+      wormholes[i] = i;
+    } else {
       x = 1 + getRandom(GALAXYWIDTH - 2);
       y = 1 + getRandom(GALAXYHEIGHT - 2);
-      attempts++;
-      // Safety valve: after many attempts relax constraints
-      if (attempts > 1000) break;
-    } while (
-      tooCloseToOther(systems, systems.length, x, y, MINDISTANCE + 1) ||
-      !hasCloseNeighbor(systems, systems.length, x, y, CLOSEDISTANCE)
-    );
-
-    const politicsType = getRandom(17);
-    let techLevel = getRandom(8);
-
-    if (techLevel < politics[politicsType].minTechLevel) {
-      techLevel = politics[politicsType].minTechLevel;
-    }
-    if (techLevel > politics[politicsType].maxTechLevel) {
-      techLevel = politics[politicsType].maxTechLevel;
     }
 
-    systems.push({
+    let closeFound = false;
+    let redo = false;
+    if (i >= MAXWORMHOLE) {
+      for (let j = 0; j < i; j++) {
+        const d2 = sqrDistance(systems[j].x, systems[j].y, x, y);
+        // Minimum distance between any two systems not to be accepted
+        if (d2 <= sqr(MINDISTANCE + 1)) {
+          redo = true;
+          break;
+        }
+        // There should be at least one system which is close enough
+        if (d2 < sqr(CLOSEDISTANCE)) closeFound = true;
+      }
+    }
+    if (redo) continue;
+    if (i >= MAXWORMHOLE && !closeFound) continue;
+
+    const techLevel = getRandom(MAXTECHLEVEL);
+    const politicsType = getRandom(MAXPOLITICS);
+    if (politics[politicsType].minTechLevel > techLevel) continue;
+    if (politics[politicsType].maxTechLevel < techLevel) continue;
+
+    const specialResources =
+      getRandom(5) >= 3 ? 1 + getRandom(MAXRESOURCES - 1) : SpecialResource.NOTHING_SPECIAL;
+    const size = getRandom(MAXSIZE);
+    const status =
+      getRandom(100) < 15 ? 1 + getRandom(MAXSTATUS - 1) : SystemStatus.UNEVENTFUL;
+
+    systems[i] = {
       nameIndex: i,
       x,
       y,
       techLevel,
       politics: politicsType,
-      status: getRandom(100) < 15 ? 1 + getRandom(7) : SystemStatus.UNEVENTFUL,
-      specialResources: getRandom(5) >= 3 ? 1 + getRandom(12) : SpecialResource.NOTHING_SPECIAL,
-      size: getRandom(5),
+      status,
+      specialResources,
+      size,
       qty: new Array(MAXTRADEITEM).fill(0),
       countDown: 0,
       visited: false,
       special: -1,
-    });
+    };
+
+    initializeTradeitems(systems, i, difficulty);
+
+    i++;
   }
 
   // =========================================================================
-  // Step 2: Randomize positions by swapping pairs
+  // Step 2: Randomize the system locations a bit more, otherwise the systems
+  // with the first names in the alphabet are all in the centre. Wormholes
+  // follow their (central) coordinates.
   // =========================================================================
-  for (let i = 0; i < MAXSOLARSYSTEM; i++) {
+  for (i = 0; i < MAXSOLARSYSTEM; i++) {
+    let d = 0;
+    while (d < MAXWORMHOLE) {
+      if (wormholes[d] === i) break;
+      d++;
+    }
     const j = getRandom(MAXSOLARSYSTEM);
-    // Swap x, y coordinates between system i and j
+    if (wormholes.includes(j)) continue;
     const tmpX = systems[i].x;
     const tmpY = systems[i].y;
     systems[i].x = systems[j].x;
     systems[i].y = systems[j].y;
     systems[j].x = tmpX;
     systems[j].y = tmpY;
+    if (d < MAXWORMHOLE) wormholes[d] = j;
   }
 
-  // =========================================================================
-  // Step 3: Initialize wormholes (circular chain) and randomize order
-  // =========================================================================
-  // The first 6 systems are the wormhole endpoints (indices 0-5)
-  const wormholes: number[] = [0, 1, 2, 3, 4, 5];
-
-  // Shuffle wormhole indices
-  for (let i = 0; i < MAXWORMHOLE; i++) {
+  // Randomize wormhole order
+  for (i = 0; i < MAXWORMHOLE; i++) {
     const j = getRandom(MAXWORMHOLE);
     const tmp = wormholes[i];
     wormholes[i] = wormholes[j];
@@ -293,47 +252,54 @@ export function startNewGame(
   }
 
   // =========================================================================
-  // Step 4: Initialize mercenaries
+  // Step 3: Initialize mercenaries
   // =========================================================================
   const mercenaries: CrewMember[] = [];
 
   // Commander at index 0
-  mercenaries.push({
+  mercenaries[0] = {
     nameIndex: 0,
     pilot: pilotSkill,
     fighter: fighterSkill,
     trader: traderSkill,
     engineer: engineerSkill,
-    curSystem: 0, // Will be set later to starting system
-  });
+    curSystem: 0, // Set below to the starting system
+  };
 
-  // Generate remaining mercenaries (indices 1 through MAXCREWMEMBER)
-  const usedSystems: Set<number> = new Set();
-  usedSystems.add(KRAVATSYSTEM); // Don't place mercenaries at Kravat
+  i = 1;
+  while (i <= MAXCREWMEMBER) {
+    const sys = getRandom(MAXSOLARSYSTEM);
+    let redo = false;
+    // Not more than one mercenary per system
+    for (let j = 1; j < i; j++) {
+      if (mercenaries[j].curSystem === sys) {
+        redo = true;
+        break;
+      }
+    }
+    // Can't have another mercenary on Kravat, since Zeethibal could be there
+    if (sys === KRAVATSYSTEM) redo = true;
+    if (redo) continue;
 
-  for (let i = 1; i <= MAXCREWMEMBER; i++) {
-    // Pick a unique system for this mercenary
-    let sys: number;
-    do {
-      sys = getRandom(MAXSOLARSYSTEM);
-    } while (usedSystems.has(sys));
-    usedSystems.add(sys);
-
-    mercenaries.push({
+    mercenaries[i] = {
       nameIndex: i,
       pilot: randomSkill(),
       fighter: randomSkill(),
       trader: randomSkill(),
       engineer: randomSkill(),
       curSystem: sys,
-    });
+    };
+    i++;
   }
 
-  // Zeethibal: the last mercenary is placed at system 255 (not a real system)
+  // Special individual: Zeethibal (Jonathan Wild's nephew) is not for hire yet
+  mercenaries[MAXCREWMEMBER - 1].curSystem = 255;
+  // Slot MAXCREWMEMBER holds opponent "super stats" in encounters; the
+  // original never lists it for hire, so keep it out of every system.
   mercenaries[MAXCREWMEMBER].curSystem = 255;
 
   // =========================================================================
-  // Step 5: Place fixed special events
+  // Step 4: Place fixed special events
   // =========================================================================
   systems[ACAMARSYSTEM].special = SpecialEventType.MONSTER_KILLED;
   systems[BARATASSYSTEM].special = SpecialEventType.FLY_BARATAS;
@@ -345,91 +311,155 @@ export function startNewGame(
   systems[DEVIDIASYSTEM].special = SpecialEventType.JAREK_GETS_OUT;
   systems[KRAVATSYSTEM].special = SpecialEventType.WILD_GETS_OUT;
 
-  // =========================================================================
-  // Step 6: Place dynamic quest events
-  // =========================================================================
-
-  // Scarab: placed at a wormhole system
-  systems[wormholes[getRandom(MAXWORMHOLE)]].special = SpecialEventType.SCARAB_QUEST;
-
-  // Reactor: at a system that is >= 70 distance from Nix
-  placeEventFarFrom(systems, SpecialEventType.GET_REACTOR, NIXSYSTEM, 70);
-
-  // Alien artifact: at a hi-tech system (techLevel 7)
-  placeEventAtTechLevel(systems, SpecialEventType.ALIEN_ARTIFACT, 7);
-
-  // Alien invasion: at a system >= 70 distance from Gemulon
-  placeEventFarFrom(systems, SpecialEventType.ALIEN_INVASION, GEMULONSYSTEM, 70);
-
-  // Experiment: at a system >= 70 distance from Daled
-  placeEventFarFrom(systems, SpecialEventType.EXPERIMENT, DALEDSYSTEM, 70);
-
-  // =========================================================================
-  // Step 7: Place random (non-fixed) events
-  // =========================================================================
-  // Random events start at MOON_FOR_SALE (index 7) and go through the end
-  // of non-fixed events. ENDFIXED marks the boundary.
-  for (let eventIdx = SpecialEventType.MOON_FOR_SALE; eventIdx < specialEvents.length; eventIdx++) {
-    const event = specialEvents[eventIdx];
-
-    // Skip events that have occurrence 0 (they are placed by fixed/dynamic logic)
-    if (event.occurrence === 0) continue;
-
-    // Place this event 'occurrence' times on random systems
-    for (let count = 0; count < event.occurrence; count++) {
-      let sysIdx: number;
-      let attempts = 0;
-      do {
-        sysIdx = getRandom(MAXSOLARSYSTEM);
-        attempts++;
-        if (attempts > 1000) break;
-      } while (systems[sysIdx].special !== -1);
-
-      if (systems[sysIdx].special === -1) {
-        systems[sysIdx].special = eventIdx;
-      }
-    }
+  // Assign a wormhole location endpoint for the Scarab. It's possible that
+  // ALL wormhole destinations are already taken. In that case, we don't
+  // offer the Scarab quest.
+  // The original's loop condition used && between "taken" and "is Gemulon/
+  // Daled/Nix", so a wormhole at Gemulon, Daled or Nix was accepted and its
+  // SCARABDESTROYED special then overwritten below, leaving a Scarab quest
+  // that can never be completed. Implement the evident intent instead.
+  let freeWormhole = false;
+  let k = 0;
+  let j = getRandom(MAXWORMHOLE);
+  while (
+    (systems[wormholes[j]].special !== -1 ||
+      wormholes[j] === GEMULONSYSTEM ||
+      wormholes[j] === DALEDSYSTEM ||
+      wormholes[j] === NIXSYSTEM) &&
+    k < 20
+  ) {
+    j = getRandom(MAXWORMHOLE);
+    k++;
+  }
+  if (k < 20) {
+    freeWormhole = true;
+    systems[wormholes[j]].special = SpecialEventType.SCARAB_DESTROYED;
   }
 
-  // =========================================================================
-  // Step 8: Initialize trade items for each system
-  // =========================================================================
-  for (let i = 0; i < MAXSOLARSYSTEM; i++) {
-    initializeTradeitems(systems, i, difficulty);
+  // Morgan's reactor: closest free system at least 70 parsecs from Nix.
+  // (The original compared the distance d instead of the index i with
+  // Gemulon/Daled, so the reactor could land there and be overwritten.)
+  let d = 999;
+  k = -1;
+  for (i = 0; i < MAXSOLARSYSTEM; i++) {
+    const dist = realDistance(
+      systems[NIXSYSTEM].x, systems[NIXSYSTEM].y, systems[i].x, systems[i].y,
+    );
+    if (dist >= 70 && dist < d && systems[i].special < 0 &&
+        i !== GEMULONSYSTEM && i !== DALEDSYSTEM) {
+      k = i;
+      d = dist;
+    }
+  }
+  if (k >= 0) {
+    systems[k].special = SpecialEventType.GET_REACTOR;
+    systems[NIXSYSTEM].special = SpecialEventType.REACTOR_DELIVERED;
   }
 
-  // =========================================================================
-  // Step 9: Select starting system
-  // =========================================================================
-  // The starting system must be:
-  //   - Agricultural (techLevel 1)
-  //   - Tech level between 1 and 5 (inclusive)
-  //   - Have at least 3 reachable systems within Gnat fuel range (14 parsecs)
-  const gnatFuelRange = shipTypes[ShipTypeId.GNAT].fuelTanks;
-  let startSystem = 0;
-
-  for (let i = 0; i < MAXSOLARSYSTEM; i++) {
-    if (systems[i].techLevel !== 1) continue; // Agricultural
-    if (systems[i].techLevel < 1 || systems[i].techLevel > 5) continue;
-
-    // Count reachable systems
-    let reachable = 0;
-    for (let j = 0; j < MAXSOLARSYSTEM; j++) {
-      if (i === j) continue;
-      if (realDistance(systems[i].x, systems[i].y, systems[j].x, systems[j].y) <= gnatFuelRange) {
-        reachable++;
-      }
-    }
-
-    if (reachable >= 3) {
-      startSystem = i;
+  // Artifact delivery destination: a free hi-tech system
+  let alienArtifactAvailable = true;
+  i = 0;
+  while (i < MAXSOLARSYSTEM) {
+    d = 1 + getRandom(MAXSOLARSYSTEM - 1);
+    if (systems[d].special < 0 && systems[d].techLevel >= MAXTECHLEVEL - 1 &&
+        d !== GEMULONSYSTEM && d !== DALEDSYSTEM) {
+      systems[d].special = SpecialEventType.ARTIFACT_DELIVERY;
       break;
     }
+    i++;
+  }
+  if (i >= MAXSOLARSYSTEM) alienArtifactAvailable = false;
+
+  // Alien invasion: closest free system at least 70 parsecs from Gemulon.
+  // (The original tested the previous best k instead of i against Daled.)
+  d = 999;
+  k = -1;
+  for (i = 0; i < MAXSOLARSYSTEM; i++) {
+    const dist = realDistance(
+      systems[GEMULONSYSTEM].x, systems[GEMULONSYSTEM].y, systems[i].x, systems[i].y,
+    );
+    if (dist >= 70 && dist < d && systems[i].special < 0 &&
+        i !== DALEDSYSTEM && i !== GEMULONSYSTEM) {
+      k = i;
+      d = dist;
+    }
+  }
+  if (k >= 0) {
+    systems[k].special = SpecialEventType.ALIEN_INVASION;
+    systems[GEMULONSYSTEM].special = SpecialEventType.GEMULON_RESCUED;
   }
 
-  // Mark starting system as visited and clear its special event
+  // Dangerous experiment: closest free system at least 70 parsecs from Daled
+  d = 999;
+  k = -1;
+  for (i = 0; i < MAXSOLARSYSTEM; i++) {
+    const dist = realDistance(
+      systems[DALEDSYSTEM].x, systems[DALEDSYSTEM].y, systems[i].x, systems[i].y,
+    );
+    if (dist >= 70 && dist < d && systems[i].special < 0) {
+      k = i;
+      d = dist;
+    }
+  }
+  if (k >= 0) {
+    systems[k].special = SpecialEventType.EXPERIMENT;
+    systems[DALEDSYSTEM].special = SpecialEventType.EXPERIMENT_STOPPED;
+  }
+
+  // =========================================================================
+  // Step 5: Place random (non-fixed) events
+  // =========================================================================
+  for (let ev = SpecialEventType.MOON_FOR_SALE; ev < MAXSPECIALEVENT - ENDFIXED; ev++) {
+    let occurrence = specialEvents[ev].occurrence;
+    if (ev === SpecialEventType.ALIEN_ARTIFACT && !alienArtifactAvailable) occurrence = 0;
+    for (let n = 0; n < occurrence; n++) {
+      let redo = true;
+      while (redo) {
+        d = 1 + getRandom(MAXSOLARSYSTEM - 1);
+        if (systems[d].special < 0) {
+          if (freeWormhole || ev !== SpecialEventType.SCARAB_QUEST) {
+            systems[d].special = ev;
+          }
+          redo = false;
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // Step 6: Select starting system
+  // =========================================================================
+  const gnatFuelRange = shipTypes[ShipTypeId.GNAT].fuelTanks;
+  let startSystem = 0;
+  for (i = 0; i < 200; i++) {
+    startSystem = getRandom(MAXSOLARSYSTEM);
+    const cur = systems[startSystem];
+    if (cur.special >= 0) continue;
+
+    // Seek at least an agricultural planet as start planet (but not too hi-tech)
+    if (i < 100 && (cur.techLevel <= 0 || cur.techLevel >= 6)) continue;
+
+    // Make sure at least three other systems can be reached
+    let reachable = 0;
+    for (j = 0; j < MAXSOLARSYSTEM; j++) {
+      if (j === startSystem) continue;
+      if (sqrDistance(systems[j].x, systems[j].y, cur.x, cur.y) <= sqr(gnatFuelRange)) {
+        reachable++;
+        if (reachable >= 3) break;
+      }
+    }
+    if (reachable < 3) continue;
+
+    break;
+  }
+
+  // Lottery winner on Beginner/Easy (done when the New Commander form closes)
+  if (difficulty < Difficulty.NORMAL && systems[startSystem].special < 0) {
+    systems[startSystem].special = SpecialEventType.LOTTERY_WINNER;
+  }
+
+  // The System Information screen marks the system as visited
   systems[startSystem].visited = true;
-  systems[startSystem].special = -1;
 
   // Set commander's current system
   mercenaries[0].curSystem = startSystem;
@@ -465,6 +495,18 @@ export function startNewGame(
   };
 
   // =========================================================================
+  // Determine prices at the starting system (done in the original when the
+  // New Commander form is closed). Police record starts clean.
+  // =========================================================================
+  const { sellPrice: initialSellPrice } = determinePrices(
+    startSystem, systems, CLEANSCORE,
+  );
+  const initialBuyPrice = recalculateBuyPrices(
+    startSystem, systems, initialSellPrice, startShip, mercenaries,
+    0, CLEANSCORE, difficulty,
+  );
+
+  // =========================================================================
   // Build the complete initial GameState
   // =========================================================================
   const gameState: GameState = {
@@ -479,8 +521,8 @@ export function startNewGame(
     galacticChartSystem: startSystem,
 
     // Prices (initialized empty; will be computed on first system visit)
-    buyPrice: new Array(MAXTRADEITEM).fill(0),
-    sellPrice: new Array(MAXTRADEITEM).fill(0),
+    buyPrice: initialBuyPrice,
+    sellPrice: initialSellPrice,
     shipPrice: new Array(MAXTRADEITEM).fill(0),
     buyingPrice: new Array(MAXTRADEITEM).fill(0),
 
@@ -546,7 +588,7 @@ export function startNewGame(
     tribbleMessage: false,
 
     // Fabric rip / warp
-    fabricRipProbability: FABRICRIPINITIALPROBABILITY,
+    fabricRipProbability: 0, // Set when the experiment is performed
     veryRareEncounter: 0,
     canSuperWarp: false,
     possibleToGoThroughRip: false,
@@ -569,62 +611,4 @@ export function startNewGame(
   };
 
   return gameState;
-}
-
-// -----------------------------------------------------------------------------
-// Dynamic event placement helpers
-// -----------------------------------------------------------------------------
-
-/**
- * Places a special event at a system that is at least `minDist` real distance
- * from the reference system, and that doesn't already have a special event.
- */
-function placeEventFarFrom(
-  systems: SolarSystem[],
-  eventType: SpecialEventType,
-  refSystem: number,
-  minDist: number,
-): void {
-  let attempts = 0;
-  let sysIdx: number;
-
-  do {
-    sysIdx = getRandom(MAXSOLARSYSTEM);
-    attempts++;
-    if (attempts > 1000) break;
-  } while (
-    systems[sysIdx].special !== -1 ||
-    realDistance(
-      systems[sysIdx].x,
-      systems[sysIdx].y,
-      systems[refSystem].x,
-      systems[refSystem].y,
-    ) < minDist
-  );
-
-  systems[sysIdx].special = eventType;
-}
-
-/**
- * Places a special event at a system with a specific tech level,
- * that doesn't already have a special event.
- */
-function placeEventAtTechLevel(
-  systems: SolarSystem[],
-  eventType: SpecialEventType,
-  techLevel: number,
-): void {
-  let attempts = 0;
-  let sysIdx: number;
-
-  do {
-    sysIdx = getRandom(MAXSOLARSYSTEM);
-    attempts++;
-    if (attempts > 1000) break;
-  } while (
-    systems[sysIdx].special !== -1 ||
-    systems[sysIdx].techLevel !== techLevel
-  );
-
-  systems[sysIdx].special = eventType;
 }

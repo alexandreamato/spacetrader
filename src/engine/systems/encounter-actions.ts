@@ -14,10 +14,14 @@ import {
   ShipTypeId,
   TradeItemType,
   GadgetType,
+  SpecialEventType,
+  PoliticalSystemType,
+  NewsEvent,
 } from '../types';
 
 import {
   shipTypes,
+  MAXSHIPTYPE,
   MAXTRADEITEM,
   MAXGADGET,
   CRIMINALSCORE,
@@ -35,6 +39,9 @@ import {
   CAUGHTWITHWILDSCORE,
   TRAFFICKING,
   FLEEFROMINSPECTION,
+  GEMULONSYSTEM,
+  DALEDSYSTEM,
+  FABRICRIPINITIALPROBABILITY,
 } from '../data';
 
 import { getRandom } from '../utils';
@@ -463,7 +470,8 @@ export function executeAction(input: ExecuteActionInput): ExecuteActionResult {
           }
         } else {
           type = EncounterType.PIRATE_FLEE;
-          if (getRandom(10) > 8 && opponent.type < shipTypes.length) {
+          // C: Opponent.Type < MAXSHIPTYPE, so the Mantis never surrenders.
+          if (getRandom(10) > 8 && opponent.type < MAXSHIPTYPE) {
             type = EncounterType.PIRATE_SURRENDER;
           }
         }
@@ -702,6 +710,58 @@ export function pirateRaid(
 }
 
 // =============================================================================
+// IncDays (Traveler.c) — local copy, since travel.ts does not export it
+// =============================================================================
+
+/**
+ * Advances the calendar like IncDays() in Traveler.c: besides the day count,
+ * the alien invasion, the reactor countdown and the Daled experiment all
+ * advance by the same amount. Arrested() and EscapeWithPod() call IncDays(),
+ * so time spent in prison or in the pod must move these quests along too.
+ */
+function incDays(state: GameState, amount: number): GameState {
+  const s: GameState = { ...state, days: state.days + amount };
+
+  if (s.invasionStatus > 0 && s.invasionStatus < 8) {
+    s.invasionStatus += amount;
+    if (s.invasionStatus >= 8) {
+      s.solarSystems = s.solarSystems.map((sys, idx) =>
+        idx === GEMULONSYSTEM
+          ? {
+              ...sys,
+              special: SpecialEventType.GEMULON_INVADED,
+              techLevel: 0,
+              politics: PoliticalSystemType.ANARCHY,
+            }
+          : sys,
+      );
+    }
+  }
+
+  if (s.reactorStatus > 0 && s.reactorStatus < 21) {
+    s.reactorStatus = Math.min(20, s.reactorStatus + amount);
+  }
+
+  if (s.experimentStatus > 0 && s.experimentStatus < 12) {
+    s.experimentStatus += amount;
+    if (s.experimentStatus > 11) {
+      s.fabricRipProbability = FABRICRIPINITIALPROBABILITY;
+      s.solarSystems = s.solarSystems.map((sys, idx) =>
+        idx === DALEDSYSTEM
+          ? { ...sys, special: SpecialEventType.EXPERIMENT_NOT_STOPPED }
+          : sys,
+      );
+      s.experimentStatus = 12;
+      s.newsEvents = addNewsEvent(s.newsEvents, NewsEvent.EXPERIMENT_PERFORMED);
+    }
+  } else if (s.experimentStatus === 12 && s.fabricRipProbability > 0) {
+    s.fabricRipProbability -= amount;
+  }
+
+  return s;
+}
+
+// =============================================================================
 // Arrested
 // =============================================================================
 
@@ -721,14 +781,15 @@ export function arrested(
   let s: GameState = { ...gameState };
   const messages: string[] = [];
 
+  // C long arithmetic truncates toward zero (matters for negative worth).
   let fine =
     (1 +
-      Math.floor(
-        Math.floor((currentWorth * Math.min(80, -s.policeRecordScore)) / 100) / 500,
+      Math.trunc(
+        Math.trunc((currentWorth * Math.min(80, -s.policeRecordScore)) / 100) / 500,
       )) *
     500;
   if (s.wildStatus === 1) {
-    fine = Math.floor(fine * 1.05);
+    fine = Math.trunc(fine * 1.05);
   }
   const imprisonment = Math.max(30, -s.policeRecordScore);
 
@@ -805,7 +866,7 @@ export function arrested(
 
   // Arrival at the destination system, then serve the sentence.
   s = arrival(s);
-  s = { ...s, days: s.days + imprisonment };
+  s = incDays(s, imprisonment);
 
   let credits = s.credits;
   let debt = s.debt;
@@ -832,6 +893,8 @@ export function arrested(
     messages.push('You receive a Flea.');
     newShip = createShip(ShipTypeId.FLEA);
     newShip.crew[0] = 0; // commander
+    // CreateShip() also zeroes BuyingPrice[]: the cargo went with the ship.
+    buyingPrice = new Array(MAXTRADEITEM).fill(0);
     escapePod = false;
     insurance = false;
     noClaim = 0;
@@ -861,6 +924,7 @@ export function arrested(
   s = {
     ...s,
     ship: newShip,
+    buyingPrice,
     credits,
     debt,
     insurance,
@@ -959,6 +1023,8 @@ export function escapeWithPod(gameState: GameState): EscapePodResult {
   s = {
     ...s,
     ship,
+    // CreateFlea() -> CreateShip() zeroes BuyingPrice[] (cargo is lost).
+    buyingPrice: new Array(MAXTRADEITEM).fill(0),
     credits,
     debt,
     reactorStatus,
@@ -971,8 +1037,8 @@ export function escapeWithPod(gameState: GameState): EscapePodResult {
     escapePod: false, // the pod was used
     insurance: false,
     noClaim: 0,
-    days: s.days + 3,
   };
+  s = incDays(s, 3);
 
   return { gameState: s, messages };
 }

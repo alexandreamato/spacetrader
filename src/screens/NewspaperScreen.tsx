@@ -4,7 +4,7 @@
 // Styled to evoke an old-time newspaper on a dark space background
 // =============================================================================
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -20,9 +20,9 @@ const SERIF_FONT = Platform.OS === 'ios' ? 'Georgia' : 'serif';
 
 export default function NewspaperScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { getNewspaper } = useGameStore();
-
-  const newspaper = getNewspaper();
+  // Generate once per visit: headlines use random choices, so regenerating
+  // on every re-render would make them change while being read.
+  const [newspaper] = useState(() => useGameStore.getState().getNewspaper());
 
   if (!newspaper) {
     return (

@@ -49,8 +49,12 @@ export default function ScreenContainer({
     );
   }
 
+  // Fixed (non-scrolling) layouts often pin a bar to the bottom: keep it
+  // clear of the home indicator. The native SafeAreaView only pads the part
+  // that actually overlaps the unsafe area, so tab screens (which end above
+  // the tab bar) get no extra padding.
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
       {content}
     </SafeAreaView>
   );
