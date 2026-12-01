@@ -4,7 +4,14 @@
 // =============================================================================
 
 import React from 'react';
-import { Platform, StyleSheet, Text, type StyleProp, type TextStyle } from 'react-native';
+import {
+  Platform,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  type StyleProp,
+  type TextStyle,
+} from 'react-native';
 import { colors, typography } from '../../theme';
 
 type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'title';
@@ -29,6 +36,9 @@ const SIZE_MAP: Record<TextSize, number> = {
 
 const MONO_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
+/** Cap Dynamic Type scaling so layouts don't break (Apple accessibility). */
+const MAX_FONT_SCALE = 1.3;
+
 export default function RetroText({
   children,
   size = 'md',
@@ -37,12 +47,15 @@ export default function RetroText({
   center = false,
   style,
 }: Props) {
+  const { fontScale } = useWindowDimensions();
+  const scale = Math.min(fontScale, MAX_FONT_SCALE);
+
   return (
     <Text
       style={[
         styles.base,
         {
-          fontSize: SIZE_MAP[size],
+          fontSize: Math.round(SIZE_MAP[size] * scale),
           color,
           fontWeight: bold ? '700' : '400',
           textAlign: center ? 'center' : 'left',

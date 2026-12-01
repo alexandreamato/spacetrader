@@ -1,6 +1,6 @@
 import React from 'react';
-import { Text } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import Svg, { Circle, Ellipse, Line, Path, Polyline } from 'react-native-svg';
 
 import SystemInfoScreen from '../screens/SystemInfoScreen';
 import BuyCargoScreen from '../screens/BuyCargoScreen';
@@ -18,6 +18,101 @@ export type MainTabParamList = {
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
+type IconName = 'system' | 'trade' | 'chart' | 'ship' | 'status';
+
+interface TabIconProps {
+  name: IconName;
+  color: string;
+  size: number;
+}
+
+/** Simple neon-style SVG glyphs for the tab bar. */
+function TabIcon({ name, color, size }: TabIconProps) {
+  switch (name) {
+    case 'system':
+      // Planet with orbit ring
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Circle cx={12} cy={12} r={5} fill="none" stroke={color} strokeWidth={1.5} />
+          <Ellipse
+            cx={12}
+            cy={12}
+            rx={10}
+            ry={3.5}
+            fill="none"
+            stroke={color}
+            strokeWidth={1}
+            opacity={0.7}
+          />
+        </Svg>
+      );
+    case 'trade':
+      // Exchange arrows
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Polyline
+            points="4,8 18,8 14,4"
+            fill="none"
+            stroke={color}
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <Polyline
+            points="20,16 6,16 10,20"
+            fill="none"
+            stroke={color}
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </Svg>
+      );
+    case 'chart':
+      // Constellation
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Line x1={5} y1={17} x2={11} y2={7} stroke={color} strokeWidth={1} opacity={0.7} />
+          <Line x1={11} y1={7} x2={18} y2={11} stroke={color} strokeWidth={1} opacity={0.7} />
+          <Line x1={18} y1={11} x2={14} y2={19} stroke={color} strokeWidth={1} opacity={0.7} />
+          <Circle cx={5} cy={17} r={2} fill={color} />
+          <Circle cx={11} cy={7} r={2} fill={color} />
+          <Circle cx={18} cy={11} r={2} fill={color} />
+          <Circle cx={14} cy={19} r={2} fill={color} />
+        </Svg>
+      );
+    case 'ship':
+      // Rocket
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Path
+            d="M12 3 L16 12 L16 18 L8 18 L8 12 Z"
+            fill="none"
+            stroke={color}
+            strokeWidth={1.5}
+            strokeLinejoin="round"
+          />
+          <Circle cx={12} cy={10} r={1.5} fill={color} />
+          <Path d="M8 15 L5 19 M16 15 L19 19" stroke={color} strokeWidth={1.5} strokeLinecap="round" />
+        </Svg>
+      );
+    case 'status':
+      // Commander badge
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Circle cx={12} cy={8} r={4} fill="none" stroke={color} strokeWidth={1.5} />
+          <Path
+            d="M4 20 C4 14.5 20 14.5 20 20"
+            fill="none"
+            stroke={color}
+            strokeWidth={1.5}
+            strokeLinecap="round"
+          />
+        </Svg>
+      );
+  }
+}
+
 export default function MainTabNavigator() {
   return (
     <Tab.Navigator
@@ -34,7 +129,7 @@ export default function MainTabNavigator() {
         component={SystemInfoScreen}
         options={{
           tabBarIcon: ({ color, size }) => (
-            <Text style={{ color, fontSize: size }}>SYS</Text>
+            <TabIcon name="system" color={color} size={size} />
           ),
           title: 'System',
         }}
@@ -44,7 +139,7 @@ export default function MainTabNavigator() {
         component={BuyCargoScreen}
         options={{
           tabBarIcon: ({ color, size }) => (
-            <Text style={{ color, fontSize: size }}>TRD</Text>
+            <TabIcon name="trade" color={color} size={size} />
           ),
           title: 'Trade',
         }}
@@ -54,7 +149,7 @@ export default function MainTabNavigator() {
         component={ShortRangeChartScreen}
         options={{
           tabBarIcon: ({ color, size }) => (
-            <Text style={{ color, fontSize: size }}>MAP</Text>
+            <TabIcon name="chart" color={color} size={size} />
           ),
           title: 'Chart',
         }}
@@ -64,7 +159,7 @@ export default function MainTabNavigator() {
         component={CurrentShipScreen}
         options={{
           tabBarIcon: ({ color, size }) => (
-            <Text style={{ color, fontSize: size }}>SHIP</Text>
+            <TabIcon name="ship" color={color} size={size} />
           ),
           title: 'Ship',
         }}
@@ -74,7 +169,7 @@ export default function MainTabNavigator() {
         component={CommanderStatusScreen}
         options={{
           tabBarIcon: ({ color, size }) => (
-            <Text style={{ color, fontSize: size }}>CMD</Text>
+            <TabIcon name="status" color={color} size={size} />
           ),
           title: 'Status',
         }}
