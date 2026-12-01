@@ -4,7 +4,7 @@
 // =============================================================================
 
 import React, { useState } from 'react';
-import { Platform, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/AppNavigator';
 import { useGameStore } from '../store/game-store';
@@ -80,8 +80,12 @@ export default function NewGameScreen({ navigation }: Props) {
   };
 
   return (
-    <ScreenContainer scrollable>
-      <View style={styles.content}>
+    <KeyboardAvoidingView
+      style={styles.keyboardAvoid}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScreenContainer scrollable>
+        <View style={styles.content}>
         {/* Commander Name */}
         <View style={styles.section}>
           <RetroText size="sm" color={colors.textSecondary} style={styles.sectionLabel}>
@@ -203,11 +207,15 @@ export default function NewGameScreen({ navigation }: Props) {
           )}
         </View>
       </View>
-    </ScreenContainer>
+      </ScreenContainer>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardAvoid: {
+    flex: 1,
+  },
   content: {
     paddingVertical: spacing.lg,
   },

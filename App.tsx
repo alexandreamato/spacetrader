@@ -1,9 +1,11 @@
 import React from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { NavigationContainer, Theme } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import AppNavigator from './src/navigation/AppNavigator';
 import { useAutoSave } from './src/hooks/useAutoSave';
+
+const MONO_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
 const navTheme: Theme = {
   dark: true,
@@ -17,19 +19,19 @@ const navTheme: Theme = {
   },
   fonts: {
     regular: {
-      fontFamily: 'monospace',
+      fontFamily: MONO_FONT,
       fontWeight: 'normal',
     },
     medium: {
-      fontFamily: 'monospace',
+      fontFamily: MONO_FONT,
       fontWeight: '500',
     },
     bold: {
-      fontFamily: 'monospace',
+      fontFamily: MONO_FONT,
       fontWeight: 'bold',
     },
     heavy: {
-      fontFamily: 'monospace',
+      fontFamily: MONO_FONT,
       fontWeight: '900',
     },
   },

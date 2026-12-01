@@ -31,6 +31,8 @@ export default function RetroButton({
     borderColor: color,
     paddingVertical: small ? 6 : 12,
     paddingHorizontal: small ? 12 : 24,
+    // Minimum touch target sizes per Apple HIG (44pt for primary actions)
+    minHeight: small ? 32 : 44,
     opacity: disabled ? 0.4 : 1,
     alignSelf: fullWidth ? 'stretch' : 'center',
   };

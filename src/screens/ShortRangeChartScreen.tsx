@@ -4,7 +4,7 @@
 // =============================================================================
 
 import React, { useMemo, useState } from 'react';
-import { Dimensions, Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Svg, { Circle, Line, Text as SvgText, G } from 'react-native-svg';
@@ -31,8 +31,6 @@ import DataRow from '../components/common/DataRow';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
-const SCREEN_WIDTH = Dimensions.get('window').width;
-const CHART_SIZE = SCREEN_WIDTH - 32;
 const CHART_PADDING = 20;
 const DISPLAY_RANGE = 25; // parsecs around current system to display
 
@@ -40,6 +38,10 @@ export default function ShortRangeChartScreen() {
   const navigation = useNavigation<NavProp>();
   const gameState = useGameStore((s) => s.gameState);
   const setWarpTarget = useGameStore((s) => s.setWarpTarget);
+
+  // Recompute the chart size when the window changes (iPad multitasking).
+  const { width } = useWindowDimensions();
+  const CHART_SIZE = Math.min(width, 720) - 32;
 
   const [selectedSystem, setSelectedSystem] = useState<number | null>(null);
 

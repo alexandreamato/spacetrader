@@ -4,8 +4,8 @@
 // =============================================================================
 
 import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../theme';
 
 interface Props {
@@ -14,13 +14,22 @@ interface Props {
   padded?: boolean;
 }
 
+/** Max content width on large screens (iPad) for readability. */
+const MAX_CONTENT_WIDTH = 720;
+
 export default function ScreenContainer({
   children,
   scrollable = false,
   padded = true,
 }: Props) {
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const wide = width > MAX_CONTENT_WIDTH;
+
   const content = (
-    <View style={[styles.inner, padded && styles.padded]}>{children}</View>
+    <View style={[styles.inner, padded && styles.padded, wide && styles.wideInner]}>
+      {children}
+    </View>
   );
 
   if (scrollable) {
@@ -28,7 +37,10 @@ export default function ScreenContainer({
       <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
         <ScrollView
           style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: insets.bottom },
+          ]}
           keyboardShouldPersistTaps="handled"
         >
           {content}
@@ -51,6 +63,11 @@ const styles = StyleSheet.create({
   },
   inner: {
     flex: 1,
+  },
+  wideInner: {
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
   },
   padded: {
     paddingHorizontal: 16,
