@@ -58,5 +58,5 @@ Space Trader is free software, released under the GNU General Public License v2.
 
 ## Capturas de tela
 
-Obrigatórias: iPhone 6,9" (1320×2868) e iPad 13" (2064×2752), já que `supportsTablet` está ligado.
-Gerar no simulador (iPhone 18 Pro Max e iPad Pro 13") com `xcrun simctl io booted screenshot`.
+Só iPhone 6,9" (1320×2868): `supportsTablet` desligado em 08/12/2026. Ficam em `packaging/screenshots/iphone/`,
+feitas no simulador iPhone 18 Pro Max com um passeio automático temporário (removido). Textos finais: `loja_ios.py`.

@@ -8,9 +8,9 @@
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0A0E1A",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.amato.spacetrader",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "config": {
         "usesNonExemptEncryption": false
       },
