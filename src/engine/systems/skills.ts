@@ -2,6 +2,8 @@
 // Space Trader - TypeScript Port
 // Skills System
 // Ported from the original Palm OS C source code
+// Modified by Alexandre Amato, 2026: ported from the original Palm OS C source to TypeScript for iOS.
+// Licensed under the GNU GPL v2 with the App Store exception granted by Pieter Spronck (see LICENSE).
 // =============================================================================
 
 import {

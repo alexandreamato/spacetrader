@@ -3,6 +3,8 @@
 // Shipyard System (Buy/Sell Ships, Equipment, Fuel, Repairs)
 // Ported from ShipPrice.c, BuyShipEvent.c, SellEquipEvent.c, Shipyard.c,
 // Fuel.c, Cargo.c in the original Palm OS C source code
+// Modified by Alexandre Amato, 2026: ported from the original Palm OS C source to TypeScript for iOS.
+// Licensed under the GNU GPL v2 with the App Store exception granted by Pieter Spronck (see LICENSE).
 // =============================================================================
 
 import {

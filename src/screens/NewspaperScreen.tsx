@@ -2,6 +2,8 @@
 // Space Trader - Newspaper Screen
 // Displays the local newspaper with a masthead and headlines
 // Styled to evoke an old-time newspaper on a dark space background
+// Modified by Alexandre Amato, 2026: ported from the original Palm OS C source to TypeScript for iOS.
+// Licensed under the GNU GPL v2 with the App Store exception granted by Pieter Spronck (see LICENSE).
 // =============================================================================
 
 import React, { useState } from 'react';

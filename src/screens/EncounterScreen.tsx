@@ -1,6 +1,8 @@
 // =============================================================================
 // Space Trader - Encounter Screen
 // Shows encounter details and action buttons during warp travel
+// Modified by Alexandre Amato, 2026: ported from the original Palm OS C source to TypeScript for iOS.
+// Licensed under the GNU GPL v2 with the App Store exception granted by Pieter Spronck (see LICENSE).
 // =============================================================================
 
 import React, { useState } from 'react';

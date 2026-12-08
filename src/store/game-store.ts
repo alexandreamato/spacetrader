@@ -2,6 +2,8 @@
 // Space Trader - Zustand Game Store
 // A single store that wraps the pure game engine and provides state + actions
 // for the React Native UI layer.
+// Modified by Alexandre Amato, 2026: ported from the original Palm OS C source to TypeScript for iOS.
+// Licensed under the GNU GPL v2 with the App Store exception granted by Pieter Spronck (see LICENSE).
 // =============================================================================
 
 import { create } from 'zustand';

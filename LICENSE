@@ -1,3 +1,29 @@
+Space Trader for iOS
+Copyright (C) 2026 Alexandre Amato
+Based on Space Trader 1.2.2 for Palm OS, Copyright (C) 2000-2005 Pieter Spronck
+
+This program is free software; you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation; either version 2 of the License, or (at your option)
+any later version. It is distributed WITHOUT ANY WARRANTY; see the GNU
+General Public License below for more details.
+
+Modified by Alexandre Amato in 2026: the game was ported from the original
+Palm OS C source to TypeScript (React Native) for iOS, with new artwork.
+
+ADDITIONAL PERMISSION (App Store exception)
+
+As a special exception, Pieter Spronck, the copyright holder of Space
+Trader, gives permission to distribute this program and its derivatives
+through Apple's App Store and under Apple's standard terms of use, provided
+that the complete corresponding source code remains publicly available
+under the GNU General Public License.
+
+(Granted by Pieter Spronck by e-mail on December 7, 2026, in reply to a
+request that quoted this exception verbatim.)
+
+------------------------------------------------------------------------
+
 		    GNU GENERAL PUBLIC LICENSE
 		       Version 2, June 1991
 

@@ -2,6 +2,8 @@
 // Space Trader - About Screen
 // Credits, license (GNU GPL v2, bundled in full), source links and a short
 // "How to play".
+// Modified by Alexandre Amato, 2026: ported from the original Palm OS C source to TypeScript for iOS.
+// Licensed under the GNU GPL v2 with the App Store exception granted by Pieter Spronck (see LICENSE).
 // =============================================================================
 
 import React, { useState } from 'react';
@@ -98,9 +100,10 @@ export default function AboutScreen() {
             Based on Space Trader 1.2.2 for Palm OS, © 2000–2005 Pieter Spronck.
           </RetroText>
           <RetroText size="sm" color={colors.textSecondary} style={styles.para}>
-            Free software under the GNU General Public License, version 2. This
-            program comes with ABSOLUTELY NO WARRANTY. You may redistribute and
-            modify it under the terms of the license below.
+            Free software under the GNU General Public License, version 2, with
+            an additional permission from Pieter Spronck for distribution through
+            the App Store. This program comes with ABSOLUTELY NO WARRANTY. You may
+            redistribute and modify it under the terms of the license below.
           </RetroText>
           <Link title="Source code" url={SOURCE_URL} />
           <Link title="Original game" url={ORIGINAL_URL} />

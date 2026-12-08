@@ -2,7 +2,7 @@
 
 Usa o cliente da API do amato-mac-kit (~/Developer/amato-mac-kit/loja/amatoloja/asc.py).
 Uso: python3 -I packaging/loja_ios.py ficha|preco|screenshots|build|estado
-Envio à revisão NÃO está aqui de propósito: só com o OK dele (ver CLAUDE.md).
+submeter: envia a versão à revisão (só com o OK dele).
 """
 import glob
 import hashlib
@@ -16,7 +16,7 @@ from amatoloja.asc import req  # noqa: E402
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = "6844763861"
 VERSAO = "1.0.0"
-BUILD = "2"
+BUILD = "3"
 PLAT = "IOS"
 
 DESCRICAO = """Space Trader Classic brings Space Trader 1.2.2, the legendary trading and space adventure game created by Pieter Spronck for Palm OS, to the iPhone, with his permission.
@@ -210,6 +210,23 @@ def build():
     print("build anexada à versão", VERSAO)
 
 
+def submeter():
+    v = versao()
+    if v["attributes"]["appStoreState"] != "PREPARE_FOR_SUBMISSION":
+        raise SystemExit("versão em " + v["attributes"]["appStoreState"])
+    subs = ok(req(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]={PLAT}&filter[state]=READY_FOR_REVIEW"), "subs")["data"]
+    sub = subs[0] if subs else ok(req("/v1/reviewSubmissions", "POST", {"data": {"type": "reviewSubmissions",
+        "attributes": {"platform": PLAT}, "relationships": {"app": {"data": {"type": "apps", "id": APP}}}}}), "submissão")["data"]
+    itens = ok(req(f"/v1/reviewSubmissions/{sub['id']}/items"), "itens")["data"]
+    if not itens:
+        ok(req("/v1/reviewSubmissionItems", "POST", {"data": {"type": "reviewSubmissionItems", "relationships": {
+            "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": sub["id"]}},
+            "appStoreVersion": {"data": {"type": "appStoreVersions", "id": v["id"]}}}}}), "item")
+    r = ok(req(f"/v1/reviewSubmissions/{sub['id']}", "PATCH", {"data": {"type": "reviewSubmissions", "id": sub["id"],
+        "attributes": {"submitted": True}}}), "enviar")["data"]
+    print("submissão", sub["id"], r["attributes"]["state"])
+
+
 def estado():
     v = versao()
     print("versão", v["attributes"]["versionString"], v["attributes"]["appStoreState"], v["attributes"].get("releaseType"))
@@ -218,4 +235,4 @@ def estado():
 
 
 if __name__ == "__main__":
-    {"ficha": ficha, "preco": preco, "screenshots": screenshots, "build": build, "estado": estado}[sys.argv[1]]()
+    {"ficha": ficha, "preco": preco, "screenshots": screenshots, "build": build, "submeter": submeter, "estado": estado}[sys.argv[1]]()

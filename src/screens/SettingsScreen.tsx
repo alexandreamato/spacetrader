@@ -1,6 +1,8 @@
 // =============================================================================
 // Space Trader - Settings Screen
 // In-game settings with toggle switches and cargo bay selector
+// Modified by Alexandre Amato, 2026: ported from the original Palm OS C source to TypeScript for iOS.
+// Licensed under the GNU GPL v2 with the App Store exception granted by Pieter Spronck (see LICENSE).
 // =============================================================================
 
 import React, { useState } from 'react';

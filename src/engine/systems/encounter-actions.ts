@@ -4,6 +4,8 @@
 // arrest and escape pod)
 // Faithfully ported from Encounter.c in the original Palm OS C source code
 // (Space Trader 1.2.0 by Pieter Spronck)
+// Modified by Alexandre Amato, 2026: ported from the original Palm OS C source to TypeScript for iOS.
+// Licensed under the GNU GPL v2 with the App Store exception granted by Pieter Spronck (see LICENSE).
 // =============================================================================
 
 import {

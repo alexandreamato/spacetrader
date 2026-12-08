@@ -1,6 +1,8 @@
 // =============================================================================
 // Space Trader - Buy Cargo Screen (Trade Tab)
 // Trading screen with Buy/Sell toggle tabs
+// Modified by Alexandre Amato, 2026: ported from the original Palm OS C source to TypeScript for iOS.
+// Licensed under the GNU GPL v2 with the App Store exception granted by Pieter Spronck (see LICENSE).
 // =============================================================================
 
 import React, { useState } from 'react';
