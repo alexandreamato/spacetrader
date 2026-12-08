@@ -168,10 +168,10 @@ export default function TitleScreen({ navigation }: Props) {
         {/* Footer */}
         <View style={styles.footer}>
           <RetroText size="xs" color={colors.textSecondary} center>
-            Based on the original PalmOS game
+            by Alexandre Amato
           </RetroText>
           <RetroText size="xs" color={colors.textSecondary} center>
-            by Pieter Spronck
+            Based on Space Trader for Palm OS by Pieter Spronck
           </RetroText>
         </View>
       </View>

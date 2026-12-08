@@ -92,10 +92,10 @@ export default function AboutScreen() {
 
         <NeonBorder color={colors.panelBorder} style={styles.section}>
           <RetroText size="sm" color={colors.textPrimary}>
-            Space Trader 1.2.2 © 2000–2005 Pieter Spronck.
+            Space Trader for iPhone by Alexandre Amato.
           </RetroText>
           <RetroText size="sm" color={colors.textPrimary} style={styles.para}>
-            iPhone port by Alexandre Amato.
+            Based on Space Trader 1.2.2 for Palm OS, © 2000–2005 Pieter Spronck.
           </RetroText>
           <RetroText size="sm" color={colors.textSecondary} style={styles.para}>
             Free software under the GNU General Public License, version 2. This
