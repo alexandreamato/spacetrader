@@ -303,8 +303,9 @@ export function buyShip(
   const st = shipTypes[shipType];
 
   // Unique equipment transfers (BuyShipEvent.c): each one is only offered
-  // if the new ship has a slot of that kind and the running total is
-  // still affordable.
+  // if the new ship has a slot of that kind and the total, this fee
+  // included, is affordable. (C left out the fee being added, so a transfer
+  // could leave you with negative credits and no debt.)
   let extra = 0;
   let addLightning = false;
   let addCompactor = false;
@@ -313,7 +314,7 @@ export function buyShip(
     options.transferLightningShield &&
     hasShield(ship, ShieldType.LIGHTNING_SHIELD) &&
     st.shieldSlots > 0 &&
-    netPrice + extra <= available
+    netPrice + extra + LIGHTNING_SHIELD_TRANSFER_COST <= available
   ) {
     addLightning = true;
     extra += LIGHTNING_SHIELD_TRANSFER_COST;
@@ -322,7 +323,7 @@ export function buyShip(
     options.transferFuelCompactor &&
     hasGadget(ship, GadgetType.FUEL_COMPACTOR) &&
     st.gadgetSlots > 0 &&
-    netPrice + extra <= available
+    netPrice + extra + FUEL_COMPACTOR_TRANSFER_COST <= available
   ) {
     addCompactor = true;
     extra += FUEL_COMPACTOR_TRANSFER_COST;
@@ -331,7 +332,7 @@ export function buyShip(
     options.transferMorganLaser &&
     hasWeapon(ship, WeaponType.MORGAN_LASER, true) &&
     st.weaponSlots > 0 &&
-    netPrice + extra <= available
+    netPrice + extra + MORGAN_LASER_TRANSFER_COST <= available
   ) {
     addMorganLaser = true;
     extra += MORGAN_LASER_TRANSFER_COST;

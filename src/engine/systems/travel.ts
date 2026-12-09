@@ -790,9 +790,8 @@ export function doWarp(gameState: GameState, options: DoWarpOptions = {}): DoWar
 
   s.possibleToGoThroughRip = true;
 
-  // --- Change quantities and shuffle statuses (C: done in Arrival()) ---
-  s.solarSystems = changeQuantities(s.solarSystems, s.difficulty);
-  s.solarSystems = shuffleStatus(s.solarSystems);
+  // Markets advance only on arrival (Arrival: ShuffleStatus, then
+  // ChangeQuantities), so the in-flight quote is taken before either.
 
   // --- Start of Travel(): if timespace is ripped, we may switch the warp system ---
   if (
@@ -862,11 +861,14 @@ export function travelClickRepairs(
  * Handles arrival at the destination system (C Arrival()): updates commander
  * location, resets the newspaper flag, marks the system visited and sets the
  * news flags for the system's special event (SystemInfoEvent.c frmOpenEvent).
- * Quantities/statuses are already changed in doWarp(); prices are
- * determined by the caller.
+ * Statuses are shuffled and then quantities changed, in that order, as in
+ * C; prices are determined by the caller.
  */
 export function arrival(gameState: GameState): GameState {
   const s = deepCloneState(gameState);
+
+  s.solarSystems = shuffleStatus(s.solarSystems);
+  s.solarSystems = changeQuantities(s.solarSystems, s.difficulty);
 
   s.mercenaries[0] = { ...s.mercenaries[0], curSystem: s.warpSystem };
 

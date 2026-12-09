@@ -583,8 +583,12 @@ export function submitToInspection(
     newShip.cargo[TradeItemType.NARCOTICS] = 0;
     newBuyingPrice[TradeItemType.NARCOTICS] = 0;
 
+    // C computes CurrentWorth() after clearing the goods and their cost, so
+    // the impounded cargo does not count toward the fine.
+    const worthAfter = currentWorth -
+      buyingPrice[TradeItemType.FIREARMS] - buyingPrice[TradeItemType.NARCOTICS];
     fine = Math.floor(
-      currentWorth / ((Difficulty.IMPOSSIBLE + 2 - difficulty) * 10),
+      worthAfter / ((Difficulty.IMPOSSIBLE + 2 - difficulty) * 10),
     );
     if (fine % 50 !== 0) {
       fine += 50 - (fine % 50);

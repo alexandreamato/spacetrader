@@ -29,7 +29,8 @@ import {
   specialEvents,
 } from '../engine/data';
 import { realDistance } from '../engine/utils';
-import { getFuel } from '../engine/utils/ship-helpers';
+import { getFuel, filledCargoBays, totalCargoBays } from '../engine/utils/ship-helpers';
+import { SpecialEventType } from '../engine/types';
 import { getWormholeDestination } from '../engine/systems/travel';
 import { isEventJustAMessage } from '../engine/systems/quests';
 import { PlanetImage } from '../components/art/Art';
@@ -44,6 +45,8 @@ export default function SystemInfoScreen() {
   const endGame = useGameStore((s) => s.endGame);
 
   const [specialOpen, setSpecialOpen] = useState(false);
+  // Morgan's reactor with Jonathan Wild aboard: ask first (WildWontStayOnboardAlert).
+  const [wildPrompt, setWildPrompt] = useState(false);
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
 
   // Compute nearby systems within fuel range
@@ -105,6 +108,22 @@ export default function SystemInfoScreen() {
   // Only offer the event when its prerequisites are met (SystemInfoEvent.c).
   const specialIndex = getAvailableSpecialEvent();
   const specialEvent = specialIndex >= 0 ? specialEvents[specialIndex] : null;
+
+  const handleSpecialYes = () => {
+    if (
+      gameState &&
+      specialIndex === SpecialEventType.GET_REACTOR &&
+      gameState.wildStatus === 1 &&
+      // Without room for the reactor the engine refuses first, as in C.
+      filledCargoBays(gameState.ship) <=
+        totalCargoBays(gameState.ship, gameState.japoriDiseaseStatus, gameState.reactorStatus) - 15
+    ) {
+      setSpecialOpen(false);
+      setWildPrompt(true);
+      return;
+    }
+    handleSpecialAccept();
+  };
 
   const handleSpecialAccept = () => {
     setSpecialOpen(false);
@@ -227,9 +246,27 @@ export default function SystemInfoScreen() {
             ? [{ text: 'OK', onPress: handleSpecialAccept, color: colors.green }]
             : [
                 { text: 'No', onPress: () => setSpecialOpen(false), color: colors.red },
-                { text: 'Yes', onPress: handleSpecialAccept, color: colors.green },
+                { text: 'Yes', onPress: handleSpecialYes, color: colors.green },
               ]
         }
+      />
+
+      <AlertModal
+        visible={wildPrompt}
+        title="Wild Won't Stay"
+        message={`Jonathan Wild won't stay aboard a ship carrying an unstable reactor. If you take the reactor, he leaves your ship here at ${systemName}.`}
+        onClose={() => setWildPrompt(false)}
+        buttons={[
+          { text: 'Keep Wild', onPress: () => setWildPrompt(false), color: colors.textSecondary },
+          {
+            text: 'Say Goodbye',
+            onPress: () => {
+              setWildPrompt(false);
+              handleSpecialAccept();
+            },
+            color: colors.red,
+          },
+        ]}
       />
 
       <AlertModal

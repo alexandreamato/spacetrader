@@ -92,14 +92,16 @@ export default function BuyShipScreen({ navigation }: Props) {
     return "You can't buy this ship.";
   };
 
+  // Only items the selected ship has a slot for, as BuyShipEvent.c offers them.
+  const sel = selected != null ? shipTypes[selected] : null;
   const uniqueItems: { key: keyof BuyShipTransfers; label: string; cost: number }[] = [];
-  if (hasShield(ship, ShieldType.LIGHTNING_SHIELD)) {
+  if (sel && sel.shieldSlots > 0 && hasShield(ship, ShieldType.LIGHTNING_SHIELD)) {
     uniqueItems.push({ key: 'lightningShield', label: 'Lightning shield', cost: LIGHTNING_SHIELD_TRANSFER_COST });
   }
-  if (hasGadget(ship, GadgetType.FUEL_COMPACTOR)) {
+  if (sel && sel.gadgetSlots > 0 && hasGadget(ship, GadgetType.FUEL_COMPACTOR)) {
     uniqueItems.push({ key: 'fuelCompactor', label: 'Fuel compactor', cost: FUEL_COMPACTOR_TRANSFER_COST });
   }
-  if (hasWeapon(ship, WeaponType.MORGAN_LASER, true)) {
+  if (sel && sel.weaponSlots > 0 && hasWeapon(ship, WeaponType.MORGAN_LASER, true)) {
     uniqueItems.push({ key: 'morganLaser', label: "Morgan's laser", cost: MORGAN_LASER_TRANSFER_COST });
   }
 
@@ -219,6 +221,8 @@ export default function BuyShipScreen({ navigation }: Props) {
             </RetroText>
             <Switch
               value={!!transfers[it.key]}
+              // A transfer can only be switched on if the whole purchase stays affordable.
+              disabled={!transfers[it.key] && selectedNet + transferCost + it.cost > spendable}
               onValueChange={(v) => setTransfers({ ...transfers, [it.key]: v })}
               trackColor={{ false: colors.panelLight, true: `${colors.cyan}66` }}
               thumbColor={transfers[it.key] ? colors.cyan : colors.textDim}

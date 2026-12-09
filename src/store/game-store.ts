@@ -143,6 +143,8 @@ export interface EncounterState {
   encounterText: string;
   actionText: string;
   opponentLabel: string;
+  /** The plunder penalty was already applied (survives a restart mid-plunder). */
+  plunderPenaltyPaid?: boolean;
 }
 
 /** Result of an encounter action that may end the encounter or the trip. */
@@ -922,6 +924,12 @@ export const useGameStore = create<GameStore>()(
         if (!gs0 || travelClicks <= 0) return false;
 
         const newClicks = travelClicks - 1;
+        // Travel() handles clicks 20 down to 1 and leaves the loop at 0:
+        // no repair and no encounter roll on the arrival click.
+        if (newClicks <= 0) {
+          set({ travelClicks: 0 });
+          return false;
+        }
 
         // The engineer patches up hull and shields on every click (Travel()).
         const gameState: GameState = {
@@ -1490,10 +1498,12 @@ export const useGameStore = create<GameStore>()(
         // Plundering hurts your police record (once per encounter).
         // Ported from the EncounterPlunderButton handler: trader victims
         // cost 2 points, anything else (pirates, Marie Celeste) costs 1.
+        if (encounterState.plunderPenaltyPaid) return;
         const delta = encounterState.type >= 20 && encounterState.type <= 29
           ? PLUNDERTRADERSCORE
           : PLUNDERPIRATESCORE;
         set({
+          encounterState: { ...encounterState, plunderPenaltyPaid: true },
           gameState: {
             ...gameState,
             policeRecordScore: gameState.policeRecordScore + delta,
@@ -1845,8 +1855,11 @@ export const useGameStore = create<GameStore>()(
           }
         }
 
+        // One deal per encounter, as in C: the encounter is resolved in the
+        // same update as the trade, so a restart before Continue cannot
+        // reopen it and offer a second deal.
         set({
-          encounterState: { ...encounterState, opponent },
+          encounterState: null,
           gameState: { ...gameState, ship, opponent, credits, buyingPrice },
         });
 
