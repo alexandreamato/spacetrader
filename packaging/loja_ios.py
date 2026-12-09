@@ -2,7 +2,7 @@
 
 Usa o cliente da API do amato-mac-kit (~/Developer/amato-mac-kit/loja/amatoloja/asc.py).
 Uso: python3 -I packaging/loja_ios.py ficha|preco|screenshots|build|estado
-submeter: envia a versão à revisão (só com o OK dele).
+submeter: envia a versão à revisão (só com o OK dele). cancelar: tira da fila.
 """
 import glob
 import hashlib
@@ -16,7 +16,7 @@ from amatoloja.asc import req  # noqa: E402
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = "6844763861"
 VERSAO = "1.0.0"
-BUILD = "3"
+BUILD = "4"
 PLAT = "IOS"
 
 DESCRICAO = """Space Trader Classic brings Space Trader 1.2.2, the legendary trading and space adventure game created by Pieter Spronck for Palm OS, to the iPhone, with his permission.
@@ -212,7 +212,7 @@ def build():
 
 def submeter():
     v = versao()
-    if v["attributes"]["appStoreState"] != "PREPARE_FOR_SUBMISSION":
+    if v["attributes"]["appStoreState"] not in ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED"):
         raise SystemExit("versão em " + v["attributes"]["appStoreState"])
     subs = ok(req(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]={PLAT}&filter[state]=READY_FOR_REVIEW"), "subs")["data"]
     sub = subs[0] if subs else ok(req("/v1/reviewSubmissions", "POST", {"data": {"type": "reviewSubmissions",
@@ -227,6 +227,15 @@ def submeter():
     print("submissão", sub["id"], r["attributes"]["state"])
 
 
+def cancelar():
+    """Tira a versão da fila de revisão (para trocar a build)."""
+    for st in ("WAITING_FOR_REVIEW", "IN_REVIEW", "UNRESOLVED_ISSUES"):
+        for sub in ok(req(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]={PLAT}&filter[state]={st}"), "subs")["data"]:
+            r = ok(req(f"/v1/reviewSubmissions/{sub['id']}", "PATCH", {"data": {"type": "reviewSubmissions",
+                "id": sub["id"], "attributes": {"canceled": True}}}), "cancelar")["data"]
+            print("submissão", sub["id"], r["attributes"]["state"])
+
+
 def estado():
     v = versao()
     print("versão", v["attributes"]["versionString"], v["attributes"]["appStoreState"], v["attributes"].get("releaseType"))
@@ -235,4 +244,4 @@ def estado():
 
 
 if __name__ == "__main__":
-    {"ficha": ficha, "preco": preco, "screenshots": screenshots, "build": build, "submeter": submeter, "estado": estado}[sys.argv[1]]()
+    {"ficha": ficha, "preco": preco, "screenshots": screenshots, "build": build, "submeter": submeter, "cancelar": cancelar, "estado": estado}[sys.argv[1]]()
