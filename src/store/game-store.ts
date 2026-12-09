@@ -551,7 +551,13 @@ function insertHighScore(
 ): { table: HighScore[]; rank: number } {
   const score = scoreOf(entry);
   const sorted = [...table].sort((a, b) => scoreOf(b) - scoreOf(a));
-  let rank = sorted.findIndex((hs) => score > scoreOf(hs));
+  // Same tie-breaks as EndOfGame: on equal score, higher worth wins, then more days.
+  let rank = sorted.findIndex((hs) => {
+    const other = scoreOf(hs);
+    return score > other ||
+      (score === other && entry.worth > hs.worth) ||
+      (score === other && entry.worth === hs.worth && entry.days > hs.days);
+  });
   if (rank < 0) rank = sorted.length;
   if (rank >= MAXHIGHSCORE) return { table: sorted.slice(0, MAXHIGHSCORE), rank: -1 };
   sorted.splice(rank, 0, entry);
@@ -855,6 +861,8 @@ export const useGameStore = create<GameStore>()(
       doWarp: (options = {}) => {
         const { gameState } = get();
         if (!gameState) return 'error';
+        // A fast double tap on Warp must not start (and charge for) a second trip.
+        if (get().inTransit) return 'error';
 
         const curSystem = getCommanderSystem(gameState);
         // The Portable Singularity can reach any system, regardless of fuel.
@@ -882,8 +890,24 @@ export const useGameStore = create<GameStore>()(
 
         // result.state.warpSystem may differ from the chosen target: a rip
         // in the timespace fabric can send the ship elsewhere.
+        // As DoWarp ends with DeterminePrices(WarpSystem): trades in orbit use
+        // the destination's market, not the one being left. Docking
+        // (handleArrival) determines them again, as Arrival does in C.
+        const dest = result.state.warpSystem;
+        const { sellPrice } = determinePrices(
+          dest, result.state.solarSystems, result.state.policeRecordScore);
+        const buyPrice = recalculateBuyPrices(
+          dest,
+          result.state.solarSystems,
+          sellPrice,
+          result.state.ship,
+          result.state.mercenaries,
+          result.state.jarekStatus,
+          result.state.policeRecordScore,
+          result.state.difficulty,
+        );
         set({
-          gameState: result.state,
+          gameState: { ...result.state, sellPrice, buyPrice },
           travelClicks: result.state.clicks,
           inTransit: true,
           messages: result.messages,
