@@ -39,3 +39,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Fora do repositório público (dados pessoais e correspondência; cópias locais ficam aqui)
+CLAUDE.md
+packaging/contato.json
+packaging/permissao-spronck/
+packaging/email-spronck.md

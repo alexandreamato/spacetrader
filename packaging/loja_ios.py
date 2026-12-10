@@ -6,6 +6,7 @@ submeter: envia a versão à revisão (só com o OK dele). cancelar: tira da fil
 """
 import glob
 import hashlib
+import json
 import os
 import sys
 import urllib.request
@@ -51,8 +52,9 @@ REVIEW_NOTES = ("No login needed. Tap \"New Game\", choose a name and difficulty
                 "Encounters with ships happen during travel.\n\n"
                 "This is a port of Space Trader 1.2.2 (GPL v2) by Pieter Spronck, published with his permission "
                 "(e-mail of Dec 7, 2026, available on request). All artwork is original.")
-CONTATO = {"contactFirstName": "Alexandre", "contactLastName": "Amato", "contactPhone": "[phone removed]",
-           "contactEmail": "[email removed]", "demoAccountRequired": False}
+# Contato da revisão fica fora do git (repositório público): packaging/contato.json, com
+# contactFirstName, contactLastName, contactPhone e contactEmail.
+CONTATO = dict(json.load(open(os.path.join(RAIZ, "packaging", "contato.json"))), demoAccountRequired=False)
 IDADE = {
     "advertising": False, "alcoholTobaccoOrDrugUseOrReferences": "NONE", "contests": "NONE",
     "gambling": False, "gamblingSimulated": "NONE", "gunsOrOtherWeapons": "NONE",
