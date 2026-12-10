@@ -3,6 +3,7 @@
 Usa o cliente da API do amato-mac-kit (~/Developer/amato-mac-kit/loja/amatoloja/asc.py).
 Uso: python3 -I packaging/loja_ios.py ficha|preco|screenshots|build|estado
 submeter: envia a versão à revisão (só com o OK dele). cancelar: tira da fila. reenviar: depois de responder a uma recusa.
+liberar: põe à venda a versão aprovada (liberação manual; recusa se não estiver PENDING_DEVELOPER_RELEASE).
 """
 import glob
 import hashlib
@@ -246,6 +247,17 @@ def reenviar():
         print("submissão", sub["id"], r["attributes"]["state"])
 
 
+def liberar():
+    """Põe à venda a versão aprovada com liberação manual (só se estiver PENDING_DEVELOPER_RELEASE)."""
+    v = versao()
+    est = v["attributes"]["appStoreState"]
+    if est != "PENDING_DEVELOPER_RELEASE":
+        sys.exit(f"versão em {est}: só se libera em PENDING_DEVELOPER_RELEASE")
+    ok(req("/v1/appStoreVersionReleaseRequests", "POST", {"data": {"type": "appStoreVersionReleaseRequests",
+        "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": v["id"]}}}}}), "liberar")
+    print("liberada:", v["attributes"]["versionString"], "→", versao()["attributes"]["appStoreState"])
+
+
 def estado():
     v = versao()
     print("versão", v["attributes"]["versionString"], v["attributes"]["appStoreState"], v["attributes"].get("releaseType"))
@@ -254,4 +266,4 @@ def estado():
 
 
 if __name__ == "__main__":
-    {"ficha": ficha, "preco": preco, "screenshots": screenshots, "build": build, "submeter": submeter, "cancelar": cancelar, "reenviar": reenviar, "estado": estado}[sys.argv[1]]()
+    {"ficha": ficha, "preco": preco, "screenshots": screenshots, "build": build, "submeter": submeter, "cancelar": cancelar, "reenviar": reenviar, "liberar": liberar, "estado": estado}[sys.argv[1]]()
