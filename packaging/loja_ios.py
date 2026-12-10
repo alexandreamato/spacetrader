@@ -2,7 +2,7 @@
 
 Usa o cliente da API do amato-mac-kit (~/Developer/amato-mac-kit/loja/amatoloja/asc.py).
 Uso: python3 -I packaging/loja_ios.py ficha|preco|screenshots|build|estado
-submeter: envia a versão à revisão (só com o OK dele). cancelar: tira da fila.
+submeter: envia a versão à revisão (só com o OK dele). cancelar: tira da fila. reenviar: depois de responder a uma recusa.
 """
 import glob
 import hashlib
@@ -235,6 +235,17 @@ def cancelar():
             print("submissão", sub["id"], r["attributes"]["state"])
 
 
+def reenviar():
+    """Reenvia após uma recusa respondida: marca o item como resolvido e reenvia o mesmo envio."""
+    for sub in ok(req(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]={PLAT}&filter[state]=UNRESOLVED_ISSUES"), "subs")["data"]:
+        for it in ok(req(f"/v1/reviewSubmissions/{sub['id']}/items"), "itens")["data"]:
+            ok(req(f"/v1/reviewSubmissionItems/{it['id']}", "PATCH", {"data": {"type": "reviewSubmissionItems",
+                "id": it["id"], "attributes": {"resolved": True}}}), "resolver item")
+        r = ok(req(f"/v1/reviewSubmissions/{sub['id']}", "PATCH", {"data": {"type": "reviewSubmissions",
+            "id": sub["id"], "attributes": {"submitted": True}}}), "reenviar")["data"]
+        print("submissão", sub["id"], r["attributes"]["state"])
+
+
 def estado():
     v = versao()
     print("versão", v["attributes"]["versionString"], v["attributes"]["appStoreState"], v["attributes"].get("releaseType"))
@@ -243,4 +254,4 @@ def estado():
 
 
 if __name__ == "__main__":
-    {"ficha": ficha, "preco": preco, "screenshots": screenshots, "build": build, "submeter": submeter, "cancelar": cancelar, "estado": estado}[sys.argv[1]]()
+    {"ficha": ficha, "preco": preco, "screenshots": screenshots, "build": build, "submeter": submeter, "cancelar": cancelar, "reenviar": reenviar, "estado": estado}[sys.argv[1]]()
